@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+
+# 原始資料不放進 repo，用 scripts/download_accidents.py 重新取得
+data/raw/
+
+# API 金鑰
+.streamlit/secrets.toml
+
+# 討論用的版面草圖
+.superpowers/
