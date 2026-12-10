@@ -62,3 +62,72 @@ def test_extract_restricted(tmp_path):
     assert line.geom_type == "LineString" and line.length > 0
     assert 250_000 < line.coords[0][0] < 350_000
     assert df[df["reason"] == "explicit"].iloc[0]["name"] == "基隆路一段"
+
+
+import pandas as pd  # noqa: E402
+from pyproj import Transformer  # noqa: E402
+
+from routerisk.restricted import MATCH_BUFFER_M, match_restricted, route_pieces  # noqa: E402
+from routerisk.routing import Route  # noqa: E402
+
+_TO_WGS84 = Transformer.from_crs("EPSG:3826", "EPSG:4326", always_xy=True)
+LINE_1KM = [(300000 + 100 * i, 2770000) for i in range(11)]
+EW_LINE = [(300000 + 100 * i, 2770000) for i in range(11)]
+NS_LINE = [(300500, 2769500 + 100 * i) for i in range(11)]
+
+
+def route_along(xy, street, env):
+    coords = [_TO_WGS84.transform(x, y) for x, y in xy]
+    n = len(coords)
+    return Route(coords, 1000.0, 120.0, {"street_name": [[0, n - 1, street]],
+                                         "road_environment": [[0, n - 1, env]]})
+
+
+def restricted_df(xy, name, structure):
+    return pd.DataFrame([{"osm_id": 1, "name": name, "highway": "trunk", "structure": structure,
+                          "reason": "inferred", "wkb": shapely.to_wkb(shapely.LineString(xy))}])
+
+
+def test_route_pieces_split_on_street_and_environment():
+    coords = [_TO_WGS84.transform(x, y) for x, y in LINE_1KM]
+    r = Route(coords, 1000.0, 120.0, {"street_name": [[0, 5, "甲路"], [5, 10, "乙路"]],
+                                      "road_environment": [[0, 3, "road"], [3, 10, "bridge"]]})
+    pieces = route_pieces(r)
+    assert [(p.street, p.structure) for p in pieces] == [("甲路", "road"), ("甲路", "bridge"), ("乙路", "bridge")]
+    assert abs(sum(p.line.length for p in pieces) - 1000) < 1
+
+
+def test_surface_road_under_elevated_is_not_flagged():
+    hit = match_restricted(route_along(LINE_1KM, "市民大道四段", "road"),
+                           restricted_df(LINE_1KM, "市民大道高架道路", "bridge"))
+    assert hit.overlap_m == 0 and not hit.flagged
+
+
+def test_route_on_restricted_bridge_is_flagged():
+    hit = match_restricted(route_along(LINE_1KM, "市民大道高架道路", "bridge"),
+                           restricted_df(LINE_1KM, "市民大道高架道路", "bridge"))
+    assert hit.flagged and 990 < hit.overlap_m < 1010
+    assert hit.names == ["市民大道高架道路"]
+
+
+def test_name_conflict_on_same_structure_is_not_counted():
+    hit = match_restricted(route_along(LINE_1KM, "環河南路", "bridge"),
+                           restricted_df(LINE_1KM, "環河快速道路", "bridge"))
+    assert hit.overlap_m == 0
+
+
+def test_unnamed_restricted_way_still_matches():
+    hit = match_restricted(route_along(LINE_1KM, "", "tunnel"),
+                           restricted_df(LINE_1KM, "", "tunnel"))
+    assert hit.flagged
+
+
+def test_perpendicular_crossing_is_below_threshold():
+    hit = match_restricted(route_along(NS_LINE, "", "road"),
+                           restricted_df(EW_LINE, "", "road"))
+    assert hit.overlap_m <= 2 * MATCH_BUFFER_M + 1 and not hit.flagged
+
+
+def test_no_restricted_roads():
+    hit = match_restricted(route_along(LINE_1KM, "", "road"), restricted_df(LINE_1KM, "", "road").iloc[0:0])
+    assert hit.overlap_m == 0 and hit.lines == [] and hit.names == []

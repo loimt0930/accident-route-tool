@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -11,10 +12,13 @@ import shapely
 from pyproj import Transformer
 
 from routerisk.accidents import BBOX
+from routerisk.routing import Route
 
 MOTORWAY = {"motorway", "motorway_link"}
 TRUNK = {"trunk", "trunk_link"}
 MOTORCYCLE_ALLOWED = {"yes", "designated"}
+MIN_OVERLAP_M = 50
+MATCH_BUFFER_M = 10
 
 
 def structure_of(tags: Mapping[str, str]) -> str:
@@ -114,3 +118,94 @@ def extract_restricted(osm_path: Path, bbox: dict = BBOX) -> pd.DataFrame:
     h.apply_file(str(osm_path), locations=True)
     cols = ["osm_id", "name", "highway", "structure", "reason", "wkb"]
     return pd.DataFrame(h.rows, columns=cols)
+
+
+@dataclass
+class Piece:
+    line: shapely.LineString     # EPSG:3826
+    street: str                  # 沒有名稱時是 ""
+    structure: str               # "bridge" | "tunnel" | "road"
+
+
+@dataclass
+class RestrictedHit:
+    overlap_m: float = 0.0
+    lines: list = field(default_factory=list)      # 重疊部分，EPSG:3826 LineString
+    names: list[str] = field(default_factory=list)  # 重疊到的禁行路段名稱，去重
+
+    @property
+    def flagged(self) -> bool:
+        return self.overlap_m > MIN_OVERLAP_M
+
+
+def _value_at(intervals: list[list], i: int, j: int, default):
+    for a, b, v in intervals:
+        if a <= i and j <= b:
+            return v
+    return default
+
+
+def _structure_of_env(env) -> str:
+    return env if env in ("bridge", "tunnel") else "road"
+
+
+def route_pieces(route: Route) -> list[Piece]:
+    """依 street_name 與 road_environment 的區間交集把路線切段，相鄰同屬性的段合併。"""
+    streets = route.details.get("street_name", [])
+    envs = route.details.get("road_environment", [])
+    cuts = sorted({0, len(route.coords) - 1} | {k for a, b, _ in streets + envs for k in (a, b)})
+    xs, ys = _TO_TWD97.transform(*zip(*route.coords))
+    xy = list(zip(xs, ys))
+    pieces: list[Piece] = []
+    for i, j in zip(cuts, cuts[1:]):
+        if j <= i:
+            continue
+        street = _value_at(streets, i, j, "") or ""
+        structure = _structure_of_env(_value_at(envs, i, j, "road"))
+        seg = xy[i:j + 1]
+        if pieces and pieces[-1].street == street and pieces[-1].structure == structure:
+            pieces[-1].line = shapely.LineString(list(pieces[-1].line.coords) + seg[1:])
+        else:
+            pieces.append(Piece(shapely.LineString(seg), street, structure))
+    return pieces
+
+
+def _names_compatible(a: str, b: str) -> bool:
+    return not a or not b or a == b
+
+
+def _parts(geom) -> list:
+    if geom.is_empty:
+        return []
+    if geom.geom_type == "LineString":
+        return [geom]
+    return [g for g in getattr(geom, "geoms", []) if g.geom_type == "LineString" and not g.is_empty]
+
+
+def match_restricted(route: Route, restricted: pd.DataFrame) -> RestrictedHit:
+    """計算路線與禁行路段的重疊長度。結構相同且名稱不衝突（相同或一方為空）才計入。"""
+    hit = RestrictedHit()
+    if restricted.empty:
+        return hit
+    ways = shapely.from_wkb(restricted["wkb"].to_numpy())
+    tree = shapely.STRtree(ways)
+    names = restricted["name"].fillna("").to_numpy()
+    structures = restricted["structure"].to_numpy()
+    seen: list[str] = []
+    for piece in route_pieces(route):
+        cand = tree.query(piece.line.buffer(MATCH_BUFFER_M))
+        ok = [k for k in cand
+              if structures[k] == piece.structure and _names_compatible(piece.street, names[k])]
+        if not ok:
+            continue
+        zone = shapely.union_all([ways[k].buffer(MATCH_BUFFER_M) for k in ok])
+        overlap = piece.line.intersection(zone)
+        if overlap.length == 0:
+            continue
+        hit.overlap_m += overlap.length
+        hit.lines.extend(_parts(overlap))
+        for k in ok:
+            if names[k] and names[k] not in seen and piece.line.intersects(ways[k].buffer(MATCH_BUFFER_M)):
+                seen.append(names[k])
+    hit.names = seen
+    return hit
