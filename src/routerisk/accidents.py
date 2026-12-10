@@ -75,8 +75,10 @@ def assign_accident_id(rows: pd.DataFrame) -> pd.Series:
       （例如同一分鐘在同一座橋上的兩起追撞），組內會出現重複的順位。
     - 只用「順位等於 1 就是新事故」切分時，沒有任何一起事故橫跨兩組不同的鍵值。
     """
-    # TODO(human)
-    raise NotImplementedError
+    new_order = rows[ORDER_COL].eq(1)
+    key = rows[INCIDENT_KEY].astype(str).agg("|".join, axis=1)
+    new_key = key.ne(key.shift())
+    return (new_order | new_key).cumsum().astype(int)
 
 
 def parse_casualties(s: pd.Series) -> pd.DataFrame:
