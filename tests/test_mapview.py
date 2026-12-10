@@ -53,11 +53,22 @@ def sample_inputs():
     return dict(routes=routes, scores=scores, hotspots=hotspots, near=near, hits=hits, heat=heat)
 
 
-def test_layers_and_defaults():
-    m = build_map(**sample_inputs(), selected=0)
-    groups = {c.layer_name: c for c in m._children.values() if isinstance(c, folium.FeatureGroup)}
-    assert [groups[n].show for n in LAYER_NAMES] == [True, False, False]
-    assert any(isinstance(c, folium.LayerControl) for c in m._children.values())
+def groups_of(m):
+    return {c.layer_name for c in m._children.values() if isinstance(c, folium.FeatureGroup)}
+
+
+def test_only_hotspot_layer_by_default():
+    assert groups_of(build_map(**sample_inputs(), selected=0)) == {LAYER_NAMES[0]}
+
+
+def test_selected_layers_are_drawn():
+    m = build_map(**sample_inputs(), selected=0, layers=set(LAYER_NAMES))
+    assert groups_of(m) == set(LAYER_NAMES)
+
+
+def test_endpoint_markers():
+    html = rendered(build_map(**sample_inputs(), selected=0, endpoints=((121.5, 25.0), (121.6, 25.1))))
+    assert ">起點<" in html and ">終點<" in html
 
 
 def test_hotspot_numbers_rendered():
@@ -85,3 +96,10 @@ def test_heat_points_clip_to_margin():
     pts = heat_points(acc, [LineString([(X0, Y0), (X0 + 100, Y0)])], margin_m=1000)
     assert len(pts) == 2
     assert 24.5 < pts[0][0] < 25.5 and 121 < pts[0][1] < 122       # [lat, lon]
+
+
+def test_selected_route_drawn_last():
+    m = build_map(**sample_inputs(), selected=0)
+    lines = [c for c in m._children.values() if isinstance(c, folium.PolyLine) and c.options.get("color") in ROUTE_COLORS]
+    assert lines[-1].options["color"] == ROUTE_COLORS[0]
+    assert lines[-1].options["weight"] < lines[0].options["weight"]     # 未選的路線較寬、在下層

@@ -89,3 +89,17 @@ def test_score_routes_all_restricted():
     s = score_routes(routes, [RestrictedHit(overlap_m=100), RestrictedHit(overlap_m=60)], make_acc(時=[]))
     assert s["rank"].isna().all()
     assert s["compare"].tolist() == ["含禁行機車路段", "含禁行機車路段"]
+
+
+def test_compare_text_when_time_difference_under_one_minute():
+    routes = [route_on_row(0, 2, 10), route_on_row(1, 2, 10.3)]
+    acc = pd.concat([acc_on_row(0, 10), acc_on_row(1, 5)], ignore_index=True)
+    s = score_routes(routes, [RestrictedHit(), RestrictedHit()], acc)
+    assert s["compare"].tolist()[1] == "時間與最快路線相差不到 1 分鐘，每公里事故少 50%"
+
+
+def test_compare_text_similar_when_under_ten_percent():
+    routes = [route_on_row(0, 2, 10), route_on_row(1, 2, 12)]
+    acc = pd.concat([acc_on_row(0, 20), acc_on_row(1, 19)], ignore_index=True)
+    s = score_routes(routes, [RestrictedHit(), RestrictedHit()], acc)
+    assert s["compare"].tolist()[1] == "比最快路線多 2 分鐘，每公里事故相近"
