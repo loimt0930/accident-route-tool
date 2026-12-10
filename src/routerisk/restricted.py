@@ -36,7 +36,8 @@ def is_restricted(tags: Mapping[str, str]) -> str | None:
     回傳 "explicit"（OSM 明確標示）、"inferred"（依規則推論）或 None（可通行）。
     符合任一條就算禁行：
       1. motorcycle=no                                   → explicit
-      2. motorcycle:conditional 寫明 250 cc 以下禁行，例如 "no @ <=250 cc" → explicit
+      2. motorcycle:conditional 寫明 250 cc 以下禁行（"no @ <=250 cc"），
+         或只准 250 cc 以上通行（"yes @ (displacement >= 250 cc)"，例如華翠大橋） → explicit
       3. highway 為 motorway 或 motorway_link           → explicit
       4. highway 為 trunk 或 trunk_link，且 structure_of 不是 road，
          除非 motorcycle 為 yes 或 designated           → inferred
@@ -55,18 +56,19 @@ def is_restricted(tags: Mapping[str, str]) -> str | None:
     return None
 
 
-_CONDITION = re.compile(r"^\s*no\s*@\s*\(?\s*(?:displacement\s*)?(<=?)\s*(\d+)\s*cc", re.I)
+_BAN_BELOW = re.compile(r"^\s*no\s*@\s*\(?\s*(?:displacement\s*)?<=?\s*(\d+)\s*cc", re.I)
+_ALLOW_ABOVE = re.compile(r"^\s*yes\s*@\s*\(?\s*(?:displacement\s*)?>=?\s*(\d+)\s*cc", re.I)
 
 
 def _conditional_bans_small(value: str) -> bool:
-    """motorcycle:conditional 是否表示「某排氣量以下禁行」，且門檻至少 250 cc。
+    """motorcycle:conditional 是否表示一般機車（250 cc 以下）不能通行。
 
-    例：「no @ <=250 cc」「no @ (displacement <= 250 cc)」為 True；
-    「yes @ (displacement >= 250 cc)」為 False。多個條件以分號分隔，任一符合即可。
+    兩種寫法都算：「no @ <=250 cc」（某排氣量以下禁行），以及「yes @ (displacement >= 250 cc)」
+    （只准某排氣量以上通行，門檻以下自然不准）。門檻要至少 250 cc；多個條件以分號分隔，任一符合即可。
     """
     for part in value.split(";"):
-        m = _CONDITION.match(part)
-        if m and int(m.group(2)) >= 250:
+        m = _BAN_BELOW.match(part) or _ALLOW_ABOVE.match(part)
+        if m and int(m.group(1)) >= 250:
             return True
     return False
 

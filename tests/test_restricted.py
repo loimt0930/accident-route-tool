@@ -14,7 +14,9 @@ from routerisk.restricted import is_restricted, structure_of
     ({"highway": "trunk"}, None),                                         # 平面的 trunk 不推論
     ({"highway": "trunk", "bridge": "yes", "motorcycle": "yes"}, None),
     ({"highway": "secondary", "bridge": "yes", "motorcycle": "designated",
-      "motorcycle:conditional": "yes @ (displacement >= 250 cc)"}, None),  # 華翠大橋
+      "motorcycle:conditional": "yes @ (displacement >= 250 cc)"}, "explicit"),  # 華翠大橋：只准 250 cc 以上
+    ({"highway": "primary", "motorcycle:conditional": "yes @ (displacement >= 550 cc)"}, "explicit"),
+    ({"highway": "primary", "motorcycle:conditional": "yes @ (displacement >= 50 cc)"}, None),
     ({"highway": "secondary", "tunnel": "yes"}, None),                    # 只有 trunk 等級才推論
     ({"highway": "residential"}, None),
 ])

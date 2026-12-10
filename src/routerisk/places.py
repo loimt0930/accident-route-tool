@@ -27,7 +27,7 @@ PLACES: dict[str, LonLat] = {
 }
 
 DEMO_PAIRS: list[tuple[str, str]] = [("臺大正門", "臺北車站"), ("臺大正門", "松山車站"),
-                                     ("板橋車站", "臺北車站")]
+                                     ("頂溪站", "臺北車站")]
 
 
 def cache_dir() -> Path:
