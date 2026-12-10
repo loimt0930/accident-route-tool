@@ -16,6 +16,8 @@ MAX_ROUTES = 3
 OFFSET_M = 500
 DUPLICATE_TOLERANCE = 0.01     # 距離相差 1% 以內視為同一條路線
 TIMEOUT_S = 30
+# 起訖點與途經點不吸附到這些路段上，途經點才會落在高架正下方的平面道路
+SNAP_PREVENTIONS = ["motorway", "trunk", "tunnel", "bridge", "ferry"]
 
 LonLat = tuple[float, float]
 
@@ -64,7 +66,7 @@ def offset_waypoints(start: LonLat, end: LonLat, offset_m: float = OFFSET_M) -> 
 def _request(points: list[LonLat], key: str, post, alternatives: bool) -> list[Route]:
     global last_remaining
     body = {"points": [list(p) for p in points], "profile": "car",
-            "points_encoded": False, "details": DETAILS}
+            "points_encoded": False, "details": DETAILS, "snap_preventions": SNAP_PREVENTIONS}
     if alternatives:
         body["algorithm"] = "alternative_route"
         body["alternative_route.max_paths"] = MAX_ROUTES
