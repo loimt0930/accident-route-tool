@@ -1,3 +1,4 @@
+import pytest
 import pandas as pd
 from shapely import LineString
 
@@ -80,6 +81,17 @@ def test_place_with_same_road_on_both_sides_is_shortened():
     for r in rows:
         r["發生地點"] = "臺北市大安區新生南路3段 / 臺北市大安區新生南路3段"
     assert find_hotspots(df(rows), LINE)[0].place == "臺北市大安區新生南路3段"
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("新北市永和區永福橋道路前0.0公尺", "新北市永和區永福橋道路"),
+    ("新北市三峽區介壽路3段260巷前50.0公尺", "新北市三峽區介壽路3段260巷前50.0公尺"),   # 非零距離有意義，保留
+])
+def test_zero_distance_suffix_is_dropped(raw, expected):
+    rows = cluster_at(0, 0, 5)
+    for r in rows:
+        r["發生地點"] = raw
+    assert find_hotspots(df(rows), LINE)[0].place == expected
 
 
 def test_dense_corridor_is_split_into_window_length_hotspots():

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -53,9 +54,10 @@ def _period_counts(hours: pd.Series) -> dict[str, int]:
 
 
 def _short_place(place: str) -> str:
-    """「A / A」這種兩側同一條路的地點只留一個。"""
+    """「A / A」這種兩側同一條路的地點只留一個，並拿掉警方登錄格式裡的「前0.0公尺」。"""
     parts = [x.strip() for x in place.split("/")]
-    return parts[0] if len(parts) == 2 and parts[0] == parts[1] else place
+    place = parts[0] if len(parts) == 2 and parts[0] == parts[1] else place
+    return re.sub(r"前0(?:\.0)?公尺$", "", place)
 
 
 def _summarize(group: pd.DataFrame, members: list[int]) -> Hotspot:
