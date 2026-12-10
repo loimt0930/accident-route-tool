@@ -26,7 +26,7 @@ from routerisk.mapview import LAYER_NAMES, ROUTE_COLOR_NAMES, build_map, heat_po
 from routerisk.places import DEMO_PAIRS, PLACES, cache_dir, cached_destinations  # noqa: E402
 from routerisk.restricted import match_restricted  # noqa: E402
 from routerisk.scoring import (  # noqa: E402
-    PERIODS, SIMILAR_RATIO, WEATHERS, accidents_near, filter_accidents, route_line, score_routes,
+    PERIODS, WEATHERS, accidents_near, filter_accidents, route_line, score_routes, summary_text,
 )
 
 PROCESSED = ROOT / "data" / "processed"
@@ -77,24 +77,6 @@ def split_place(place: str) -> tuple[str, str]:
     return " / ".join(DISTRICT.sub("", p) for p in parts), district
 
 
-def summary_text(scores: pd.DataFrame) -> str:
-    ok = scores[scores["rank"].notna()].sort_values("rank")
-    best = ok.iloc[0]
-    rid = int(best["route_id"])
-    fastest = ok.loc[ok["minutes"].idxmin()]
-    text = f"在目前的時段與天候條件下，{route_label(rid)}每公里事故最少（{best['per_km']} 起）"
-    text += "，也是最快的路線。" if int(fastest["route_id"]) == rid else f"，{best['compare']}。"
-    if len(ok) > 1 and "相近" not in str(best["compare"]):
-        second = ok.iloc[1]
-        if second["per_km"] and (second["per_km"] - best["per_km"]) / second["per_km"] < SIMILAR_RATIO:
-            text += (f"第二名{route_label(int(second['route_id']))}只多 "
-                     f"{second['per_km'] - best['per_km']:.1f} 起，兩條路線差不多。")
-    banned = scores.loc[scores["restricted"], "route_id"].tolist()
-    if banned:
-        text += "、".join(route_label(int(i)) for i in banned) + "經過禁行機車路段，不排名。"
-    return text
-
-
 # ---------- 側欄 ----------
 key = graphhopper_key()
 local = key is not None
@@ -118,10 +100,15 @@ with st.sidebar:
     if local:
         click_target = st.radio("點地圖時設定", ["不使用", "起點", "終點"], horizontal=True)
         clicks = st.session_state.setdefault("clicks", {})
-        if clicks.get("起點"):
-            start, start_name = clicks["起點"], f"地圖點選（{clicks['起點'][1]:.4f}, {clicks['起點'][0]:.4f}）"
-        if clicks.get("終點"):
-            end, end_name = clicks["終點"], f"地圖點選（{clicks['終點'][1]:.4f}, {clicks['終點'][0]:.4f}）"
+        for target in ("起點", "終點"):
+            if clicks.get(target):
+                lon, lat = clicks[target]
+                # 點選的位置會蓋掉下拉選單，要說清楚，否則換選單沒反應會以為壞掉
+                st.caption(f"{target}改用地圖點選的位置（{lat:.4f}, {lon:.4f}），下拉選單暫時不使用。")
+                if target == "起點":
+                    start, start_name = clicks[target], "地圖點選的起點"
+                else:
+                    end, end_name = clicks[target], "地圖點選的終點"
         if clicks and st.button("清除地圖點選"):
             st.session_state["clicks"] = {}
             st.rerun()
@@ -178,6 +165,8 @@ with tab_routes:
         except routing.GraphHopperError as e:
             st.error(f"路線服務暫時無法使用：{e}")
             st.stop()
+        if routes:
+            routing.save_cached(cache_dir(), start, end, routes)     # 重開伺服器後同一組不必再花額度
     if not routes:
         st.warning("路線服務沒有回傳任何路線。")
         st.stop()
@@ -203,7 +192,7 @@ with tab_routes:
         st.warning(f"這組起訖點的 {len(routes)} 條候選路線都經過禁行機車路段（地圖上的黑色虛線），"
                    "機車不能照這些路線行駛，因此不排名。下方數字只供參考。")
     else:
-        st.markdown(summary_text(scores))
+        st.markdown(summary_text(scores, route_label))
 
     # 比較表，依排名排序，禁行的放最後
     s = scores.loc[scores.sort_values("rank", na_position="last").index]

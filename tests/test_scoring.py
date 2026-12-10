@@ -4,7 +4,7 @@ from shapely import LineString
 
 from routerisk.restricted import RestrictedHit
 from routerisk.routing import Route
-from routerisk.scoring import accidents_near, filter_accidents, in_period, score_routes
+from routerisk.scoring import accidents_near, filter_accidents, in_period, score_routes, summary_text
 
 _TO_WGS84 = Transformer.from_crs("EPSG:3826", "EPSG:4326", always_xy=True)
 X0, Y0 = 300000, 2770000
@@ -60,7 +60,9 @@ def test_score_routes_ranks_and_compares():
     assert s["per_km"].tolist() == [20.0, 10.0, 2.5]
     assert s["rank"].tolist()[:2] == [2, 1] and pd.isna(s["rank"].iloc[2])
     assert s["restricted"].tolist() == [False, False, True]
-    assert s["compare"].tolist() == ["最快路線", "比最快路線多 2 分鐘，每公里事故少 50%", "含禁行機車路段"]
+    # 禁行的路線 3 比較快，所以路線 1 只是「可騎路線中最快」
+    assert s["compare"].tolist() == ["可騎路線中最快", "比可騎路線中最快的多 2 分鐘，每公里事故少 50%",
+                                     "含禁行機車路段"]
 
 
 def test_score_routes_more_accidents_than_fastest():
@@ -103,3 +105,41 @@ def test_compare_text_similar_when_under_ten_percent():
     acc = pd.concat([acc_on_row(0, 20), acc_on_row(1, 19)], ignore_index=True)
     s = score_routes(routes, [RestrictedHit(), RestrictedHit()], acc)
     assert s["compare"].tolist()[1] == "比最快路線多 2 分鐘，每公里事故相近"
+
+
+LABEL = lambda rid: f"路線 {rid + 1}（{'甲乙丙'[rid]}）"     # 和 app 的 route_label 同格式
+
+
+def test_only_one_legal_route_is_called_the_only_one():
+    routes = [route_on_row(0, 2, 8), route_on_row(1, 2, 12)]
+    acc = acc_on_row(1, 6)
+    s = score_routes(routes, [RestrictedHit(overlap_m=300), RestrictedHit()], acc)
+    assert s["compare"].tolist() == ["含禁行機車路段", "唯一不經過禁行機車路段的路線"]
+    text = summary_text(s, LABEL)
+    assert "最快" not in text and "最少" not in text
+    assert text.startswith("在目前的時段與天候條件下，路線 2（乙）是唯一不經過禁行機車路段的路線（每公里事故 3.0 起）。")
+
+
+def test_zero_accidents_on_both_routes_is_a_tie_ranked_by_time():
+    routes = [route_on_row(0, 2, 12), route_on_row(1, 2, 10), route_on_row(2, 2, 11)]
+    acc = acc_on_row(2, 4)
+    s = score_routes(routes, [RestrictedHit()] * 3, acc)
+    assert s["rank"].tolist() == [2, 1, 3]                       # 同為 0 起時，快的排前面
+    assert s["compare"].tolist() == ["比最快路線多 2 分鐘，每公里事故同為 0 起", "最快路線",
+                                     "比最快路線多 1 分鐘，每公里事故多 2.0 起"]
+
+
+def test_summary_when_no_accident_matches():
+    routes = [route_on_row(0, 2, 10), route_on_row(1, 2, 12)]
+    s = score_routes(routes, [RestrictedHit(), RestrictedHit()], make_acc(時=[]))
+    text = summary_text(s, LABEL)
+    assert text.startswith("在目前的時段與天候條件下，可騎路線沿線都沒有符合條件的事故")
+    assert "最少" not in text
+
+
+def test_summary_best_is_fastest_legal_but_slower_than_restricted():
+    routes = [route_on_row(0, 2, 10), route_on_row(1, 2, 12), route_on_row(2, 2, 8)]
+    acc = pd.concat([acc_on_row(0, 10), acc_on_row(1, 20)], ignore_index=True)
+    s = score_routes(routes, [RestrictedHit(), RestrictedHit(), RestrictedHit(overlap_m=300)], acc)
+    assert summary_text(s, LABEL).startswith(
+        "在目前的時段與天候條件下，路線 1（甲）每公里事故最少（5.0 起），也是可騎路線中最快的。")

@@ -1,9 +1,12 @@
+import shutil
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from routerisk import routing
+from routerisk.places import PLACES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "route_cache"
 APP = str(Path(__file__).parents[1] / "app.py")
@@ -80,3 +83,38 @@ def test_local_mode_graphhopper_error(monkeypatch):
     at = run_app(GRAPHHOPPER_KEY="x")
     at.sidebar.selectbox[0].set_value("內湖科學園區").run()
     assert at.error[0].value.startswith("路線服務暫時無法使用")
+
+
+def test_local_mode_writes_live_routes_to_cache(monkeypatch, tmp_path):
+    cache = tmp_path / "cache"
+    shutil.copytree(FIXTURE, cache)
+    monkeypatch.setenv("ROUTERISK_CACHE_DIR", str(cache))
+    sample = routing.load_cached(FIXTURE, PLACES["臺大正門"], PLACES["臺北車站"])
+    monkeypatch.setattr(routing, "fetch_routes", lambda *a, **k: sample)
+    st.cache_data.clear()
+    at = run_app(GRAPHHOPPER_KEY="x")
+    at.sidebar.selectbox[0].set_value("內湖科學園區").run()
+    assert not at.exception and not at.error
+    # 重開伺服器後同一組不必再花額度
+    assert routing.cache_path(cache, PLACES["內湖科學園區"], PLACES["臺北車站"]).exists()
+
+
+def test_same_clicked_start_and_end_warns_without_fetching(monkeypatch):
+    def must_not_call(*a, **k):
+        raise AssertionError("起訖點相同時不應呼叫路線服務")
+    monkeypatch.setattr(routing, "fetch_routes", must_not_call)
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.secrets["GRAPHHOPPER_KEY"] = "x"
+    at.session_state["clicks"] = {"起點": (121.55, 25.03), "終點": (121.55, 25.03)}
+    at.run()
+    assert not at.exception and not at.error
+    assert any("起點與終點相同" in w.value for w in at.main.warning)
+
+
+def test_clicked_point_overriding_dropdown_is_shown_in_sidebar():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.secrets["GRAPHHOPPER_KEY"] = "x"
+    at.session_state["clicks"] = {"起點": (121.55, 25.03)}
+    at.run()
+    shown = " ".join(c.value for c in at.sidebar.caption)
+    assert "起點改用地圖點選的位置" in shown and "25.0300" in shown

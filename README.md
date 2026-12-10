@@ -45,7 +45,7 @@ cp .streamlit/secrets.toml.example .streamlit/secrets.toml
 .venv/bin/streamlit run app.py
 ```
 
-有 `.streamlit/secrets.toml` 時是本機版，可以在地圖上點選任意起點與終點，沒有快取的組合會即時向 GraphHopper 要路線。沒有金鑰時是雲端版，只能選常用地點，路線全部來自快取，不需要連線到路線服務。
+有 `.streamlit/secrets.toml` 時是本機版，可以在地圖上點選任意起點與終點，沒有快取的組合會即時向 GraphHopper 要路線，結果也存進 `data/route_cache/`，重開後不必再花額度。地圖點選產生的快取檔不是常用地點，提交前可以刪掉。沒有金鑰時是雲端版，只能選常用地點，路線全部來自快取，不需要連線到路線服務。
 
 ## 測試
 
