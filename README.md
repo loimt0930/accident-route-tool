@@ -2,6 +2,8 @@
 
 替雙北機車通勤的候選路線計算沿線每公里事故數，並列出沿線事故熱點。設計文件見 `docs/design.md`。
 
+線上版：https://accident-route-tool.streamlit.app （雲端版，只能選 10 個常用地點，路線來自預先計算的快取）
+
 ## 安裝
 
 ```bash
