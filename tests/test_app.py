@@ -5,6 +5,8 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from routerisk import router
+from routerisk.geocode import Place
+from routerisk.places import PLACES
 
 APP = str(Path(__file__).parents[1] / "app.py")
 
@@ -17,11 +19,23 @@ def isolated(monkeypatch, tmp_path):
     st.cache_data.clear()
 
 
-def run_app(clicks=None) -> AppTest:
+def run_app(clicks=None, picked=None, **state) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
     if clicks is not None:
         at.session_state["clicks"] = clicks
+    if picked is not None:
+        at.session_state["picked"] = picked
+    for k, v in state.items():
+        at.session_state[k] = v
     return at.run()
+
+
+def common(name):
+    return Place(name, PLACES[name], "常用地點")
+
+
+def sidebar_text(at) -> str:
+    return " ".join(c.value for c in at.sidebar.caption)
 
 
 def test_default_pair_renders():
@@ -39,16 +53,31 @@ def test_summary_and_ranked_table():
 
 
 def test_any_pair_of_common_places_works():
-    at = run_app()
-    at.sidebar.selectbox[0].set_value("內湖科學園區").run()
+    at = run_app(picked={"起點": common("內湖科學園區"), "終點": common("臺北車站")})
     assert not at.exception and not at.main.warning
     assert len(at.dataframe) == 1
 
 
-def test_destination_options_exclude_start():
+def test_default_pair_is_shown_under_search_boxes():
     at = run_app()
-    assert "臺大正門" not in at.sidebar.selectbox[1].options
-    assert len(at.sidebar.selectbox[1].options) == 9
+    assert not at.exception
+    shown = sidebar_text(at)
+    assert "起點：臺大正門" in shown and "終點：臺北車站" in shown
+
+
+def test_searched_place_is_used_and_named():
+    road = Place("新生南路三段（大安區）", (121.5333, 25.0200), "highway:secondary")
+    at = run_app(picked={"起點": road, "終點": common("臺北車站")})
+    assert not at.exception and not at.main.warning
+    assert "起點：新生南路三段（大安區）" in sidebar_text(at)
+    assert len(at.dataframe) == 1
+
+
+def test_geocode_failure_falls_back():
+    at = run_app(geocode_failed=True)
+    assert not at.exception
+    assert "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選" in sidebar_text(at)
+    assert len(at.dataframe) == 1
 
 
 def test_map_click_available_without_key():
@@ -63,8 +92,8 @@ def test_explain_tab_has_disclaimer():
 
 def test_rain_and_night_filters_run():
     at = run_app()
-    at.sidebar.selectbox[2].set_value("夜間").run()
-    at.sidebar.selectbox[3].set_value("雨").run()
+    at.sidebar.selectbox[0].set_value("夜間").run()
+    at.sidebar.selectbox[1].set_value("雨").run()
     assert not at.exception
     at.pills[0].set_value(list(at.pills[0].options)).run()
     assert not at.exception and len(at.dataframe) == 1
@@ -72,7 +101,7 @@ def test_rain_and_night_filters_run():
 
 def test_custom_period_shows_hour_inputs():
     at = run_app()
-    at.sidebar.selectbox[2].set_value("自訂").run()
+    at.sidebar.selectbox[0].set_value("自訂").run()
     assert len(at.sidebar.number_input) == 2 and not at.exception
     at.sidebar.number_input[1].set_value(7).run()                   # 開始 = 結束
     assert "沿用上一次" in at.sidebar.warning[0].value and len(at.dataframe) == 1

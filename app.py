@@ -1,7 +1,8 @@
 """雙北機車通勤路線事故比較工具。
 
 執行：streamlit run app.py
-起訖點可以選常用地點，或在地圖上點選；路線由工具在 OpenStreetMap 機車路網上計算（routerisk/router.py）。
+起訖點可以輸入地址或地名（Photon，routerisk/geocode.py）、選常用地點，或在地圖上點選；
+路線由工具在 OpenStreetMap 機車路網上計算（routerisk/router.py）。
 """
 
 from __future__ import annotations
@@ -15,11 +16,12 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
+from streamlit_searchbox import st_searchbox
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from routerisk import router  # noqa: E402
+from routerisk import geocode, router  # noqa: E402
 from routerisk.accidents import BBOX  # noqa: E402
 from routerisk.hotspots import find_hotspots  # noqa: E402
 from routerisk.mapview import LAYER_NAMES, ROUTE_COLOR_NAMES, build_map, heat_points, route_view  # noqa: E402
@@ -33,6 +35,7 @@ PROCESSED = ROOT / "data" / "processed"
 CUSTOM = "自訂"
 DISTRICT = re.compile(r"^(臺北市|新北市)(\S{1,3}?區)")
 RESTRICTED_MARGIN_M = 300
+GEOCODE_FAILED_TEXT = "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選。"
 
 st.set_page_config(layout="wide", page_title="機車通勤路線事故比較")
 
@@ -82,25 +85,46 @@ def split_place(place: str) -> tuple[str, str]:
 
 
 # ---------- 側欄 ----------
-names = list(PLACES)
+COMMON = geocode.common_places()
+# 目前選定的起訖點：搜尋框選了就更新，沒選過就是第一組示範起訖點
+picked = st.session_state.setdefault("picked", {
+    "起點": geocode.Place(DEMO_PAIRS[0][0], PLACES[DEMO_PAIRS[0][0]], geocode.COMMON_KIND),
+    "終點": geocode.Place(DEMO_PAIRS[0][1], PLACES[DEMO_PAIRS[0][1]], geocode.COMMON_KIND),
+})
+
+
+def search_places(term: str):
+    places, failed = geocode.suggest(term)
+    st.session_state["geocode_failed"] = failed
+    return [(p.label, p) for p in places]
+
+
+def on_pick(target: str):
+    def submit(place):
+        if isinstance(place, geocode.Place):
+            st.session_state["picked"][target] = place
+            st.session_state.setdefault("clicks", {}).pop(target, None)   # 新選的地點取代之前的地圖點選
+    return submit
+
 
 with st.sidebar:
     st.header("路線條件")
-    start_name = st.selectbox("起點", names, index=names.index(DEMO_PAIRS[0][0]))
-    end_options = [n for n in names if n != start_name]
-    prev_end = st.session_state.get("end_name", DEMO_PAIRS[0][1])
-    end_name = st.selectbox("終點", end_options,
-                            index=end_options.index(prev_end) if prev_end in end_options else 0)
-    st.session_state["end_name"] = end_name
-    start, end = PLACES[start_name], PLACES[end_name]
+    for target in ("起點", "終點"):
+        st_searchbox(search_places, label=target, placeholder="輸入地址或地名",
+                     default_options=[(p.label, p) for p in COMMON], debounce=300,
+                     submit_function=on_pick(target), key=f"search_{target}")
+        st.caption(f"{target}：{picked[target].label}")
+    if st.session_state.get("geocode_failed"):
+        st.caption(GEOCODE_FAILED_TEXT)
+    start, end = picked["起點"].lonlat, picked["終點"].lonlat
 
     click_target = st.radio("點地圖時設定", ["不使用", "起點", "終點"], horizontal=True)
     clicks = st.session_state.setdefault("clicks", {})
     for target in ("起點", "終點"):
         if clicks.get(target):
             lon, lat = clicks[target]
-            # 點選的位置會蓋掉下拉選單，要說清楚，否則換選單沒反應會以為壞掉
-            st.caption(f"{target}改用地圖點選的位置（{lat:.4f}, {lon:.4f}），下拉選單暫時不使用。")
+            # 點選的位置會蓋掉搜尋框的選擇，要說清楚
+            st.caption(f"{target}改用地圖點選的位置（{lat:.4f}, {lon:.4f}），搜尋框的選擇暫時不使用。")
             if target == "起點":
                 start = tuple(clicks[target])
             else:
@@ -132,7 +156,7 @@ with st.sidebar:
         period = PERIODS[period_name]
     st.session_state["last_period"] = period
     weather = st.selectbox("天候", list(WEATHERS))
-    st.caption("起訖點可選常用地點，或在地圖上點選。")
+    st.caption("起訖點可輸入地址或地名、選常用地點，或在地圖上點選。門牌號碼常查不到，這時會定位到那條路。")
 
 st.title("雙北機車通勤路線事故比較")
 st.caption("比較同一組起訖點的候選路線，沿線過去一年（114 年）的機車事故多寡。"
