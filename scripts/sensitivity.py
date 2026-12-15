@@ -15,9 +15,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd  # noqa: E402
 
 from routerisk.hotspots import find_hotspots  # noqa: E402
-from routerisk.places import DEMO_PAIRS, PLACES, cache_dir  # noqa: E402
-from routerisk.restricted import match_restricted  # noqa: E402
-from routerisk.routing import load_cached  # noqa: E402
+from routerisk.places import DEMO_PAIRS, PLACES  # noqa: E402
+from routerisk.router import find_routes, load_cached_graph  # noqa: E402
 from routerisk.scoring import accidents_near, route_line, score_routes  # noqa: E402
 
 BUFFERS = [20, 30, 50]
@@ -34,23 +33,21 @@ def markdown(df: pd.DataFrame) -> str:
 
 
 def rank_text(s: pd.DataFrame) -> str:
-    return "、".join(f"路線{int(r.route_id) + 1}={'禁行' if pd.isna(r.rank) else int(r.rank)}"
-                    for r in s.itertuples())
+    return "、".join(f"路線{int(r.route_id) + 1}={int(r.rank)}" for r in s.itertuples())
 
 
 def main() -> None:
     acc = pd.read_parquet(ROOT / "data" / "processed" / "accidents_taipei.parquet")
-    restricted = pd.read_parquet(ROOT / "data" / "processed" / "restricted_roads.parquet")
+    g = load_cached_graph()
     rank_rows, hot_rows = [], []
     for a, b in DEMO_PAIRS:
-        routes = load_cached(cache_dir(), PLACES[a], PLACES[b])
-        if routes is None:
-            print(f"{a}→{b} 沒有快取，略過", file=sys.stderr)
+        routes = find_routes(g, PLACES[a], PLACES[b])
+        if not routes:
+            print(f"{a}→{b} 找不到路線，略過", file=sys.stderr)
             continue
-        hits = [match_restricted(r, restricted) for r in routes]
         row = {"起訖點": f"{a}→{b}"}
         for buf in BUFFERS:
-            row[f"{buf} 公尺"] = rank_text(score_routes(routes, hits, acc, buffer_m=buf))
+            row[f"{buf} 公尺"] = rank_text(score_routes(routes, acc, buffer_m=buf))
         rank_rows.append(row)
 
         for rid, route in enumerate(routes):

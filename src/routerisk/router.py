@@ -29,7 +29,7 @@ MAX_TIME_RATIO = 1.5     # 時間超過最快路線這個倍數就捨棄
 MAX_TRIES = 6            # 最多找幾次最短路徑
 MAX_ROUTES = 3
 FAR_SNAP_M = 300         # 吸附距離超過這個值時提示使用者
-SAME_POINT_M = 1.0       # 起訖吸附點距離小於這個值視為同一點
+SAME_POINT_M = 10.0      # 起訖吸附點距離小於這個值視為同一點（這麼短的行程不必比較）
 SNAP_CANDIDATES = 32     # 吸附時檢查最近的幾個折線頂點所屬的路段
 ENVIRONMENT = {0: "road", 1: "bridge", 2: "tunnel"}
 

@@ -14,7 +14,6 @@ from routerisk.mapview import (
     build_map,
     heat_points,
 )
-from routerisk.restricted import RestrictedHit
 from routerisk.routing import Route
 from routerisk.scoring import score_routes
 
@@ -46,11 +45,12 @@ def sample_inputs():
         xy = [(X0 + 100 * i, Y0 + 1000 * row) for i in range(21)]
         routes.append(Route([_TO_WGS84.transform(x, y) for x, y in xy], 2000, 600 + 60 * row, {}))
     near = [make_acc([X0 + 100, X0 + 900], [Y0 + 1000 * r] * 2) for r in range(3)]
-    hits = [RestrictedHit(), RestrictedHit(), RestrictedHit(80.0, [LineString([(X0, Y0 + 2000), (X0 + 80, Y0 + 2000)])], ["某高架"])]
-    scores = score_routes(routes, hits, pd.concat(near, ignore_index=True))
+    restricted_lines = [LineString([(X0, Y0 + 2500), (X0 + 800, Y0 + 2500)])]
+    scores = score_routes(routes, pd.concat(near, ignore_index=True))
     hotspots = [[hotspot(1, X0 + 100, Y0), hotspot(2, X0 + 900, Y0)], [], []]
     heat = heat_points(pd.concat(near, ignore_index=True), [LineString([(X0, Y0), (X0 + 2000, Y0)])])
-    return dict(routes=routes, scores=scores, hotspots=hotspots, near=near, hits=hits, heat=heat)
+    return dict(routes=routes, scores=scores, hotspots=hotspots, near=near,
+                restricted_lines=restricted_lines, heat=heat)
 
 
 def groups_of(m):
@@ -81,9 +81,15 @@ def test_route_number_labels_rendered():
     assert all(f">路線 {i}<" in html for i in (1, 2, 3))
 
 
-def test_restricted_overlap_drawn_dashed():
-    html = build_map(**sample_inputs(), selected=0).get_root().render()
+def test_nearby_restricted_roads_drawn_dashed():
+    html = rendered(build_map(**sample_inputs(), selected=0))
     assert RESTRICTED_COLOR in html and "dashArray" in html
+    assert "禁行機車路段（路線已避開）" in html
+
+
+def test_no_restricted_roads_nearby():
+    html = build_map(**{**sample_inputs(), "restricted_lines": []}, selected=0).get_root().render()
+    assert RESTRICTED_COLOR not in html
 
 
 def test_palette_is_distinct():

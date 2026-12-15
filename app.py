@@ -1,13 +1,13 @@
-"""雙北機車通勤路線事故比較工具（設計文件第 7 節）。
+"""雙北機車通勤路線事故比較工具。
 
 執行：streamlit run app.py
-有 .streamlit/secrets.toml 的 GRAPHHOPPER_KEY 時是本機版（可在地圖上點選起訖點），
-沒有時是雲端版（只能選常用地點，路線讀取預先算好的快取）。
+起訖點可以選常用地點，或在地圖上點選；路線由工具在 OpenStreetMap 機車路網上計算（routerisk/router.py）。
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -19,12 +19,12 @@ from streamlit_folium import st_folium
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from routerisk import routing  # noqa: E402
-from routerisk.candidates import get_candidates  # noqa: E402
+from routerisk import router  # noqa: E402
+from routerisk.accidents import BBOX  # noqa: E402
 from routerisk.hotspots import find_hotspots  # noqa: E402
 from routerisk.mapview import LAYER_NAMES, ROUTE_COLOR_NAMES, build_map, heat_points, route_view  # noqa: E402
-from routerisk.places import DEMO_PAIRS, PLACES, cache_dir, cached_destinations  # noqa: E402
-from routerisk.restricted import match_restricted  # noqa: E402
+from routerisk.places import DEMO_PAIRS, PLACES  # noqa: E402
+from routerisk.restricted import restricted_near  # noqa: E402
 from routerisk.scoring import (  # noqa: E402
     PERIODS, WEATHERS, accidents_near, filter_accidents, route_line, score_routes, summary_text,
 )
@@ -32,6 +32,7 @@ from routerisk.scoring import (  # noqa: E402
 PROCESSED = ROOT / "data" / "processed"
 CUSTOM = "自訂"
 DISTRICT = re.compile(r"^(臺北市|新北市)(\S{1,3}?區)")
+RESTRICTED_MARGIN_M = 300
 
 st.set_page_config(layout="wide", page_title="機車通勤路線事故比較")
 
@@ -46,16 +47,19 @@ def load_restricted() -> pd.DataFrame:
     return pd.read_parquet(PROCESSED / "restricted_roads.parquet")
 
 
-@st.cache_data(show_spinner="向路線服務查詢中……")
-def fetch_live(start, end, key, _restricted) -> list[routing.Route]:
-    return get_candidates(start, end, key, _restricted)
+@st.cache_resource(show_spinner="載入路網中……")
+def get_graph():
+    return router.load_cached_graph()
 
 
-def graphhopper_key() -> str | None:
-    try:
-        return st.secrets["GRAPHHOPPER_KEY"]
-    except Exception:
-        return None
+@st.cache_data(show_spinner="計算路線中……", max_entries=500)
+def compute_routes(start, end):
+    return router.find_routes(get_graph(), start, end)
+
+
+def in_bbox(lonlat) -> bool:
+    lon, lat = lonlat
+    return BBOX["lon"][0] <= lon <= BBOX["lon"][1] and BBOX["lat"][0] <= lat <= BBOX["lat"][1]
 
 
 def route_label(rid: int) -> str:
@@ -78,42 +82,40 @@ def split_place(place: str) -> tuple[str, str]:
 
 
 # ---------- 側欄 ----------
-key = graphhopper_key()
-local = key is not None
 names = list(PLACES)
 
 with st.sidebar:
     st.header("路線條件")
     start_name = st.selectbox("起點", names, index=names.index(DEMO_PAIRS[0][0]))
-    end_options = [n for n in names if n != start_name] if local else cached_destinations(start_name)
+    end_options = [n for n in names if n != start_name]
     prev_end = st.session_state.get("end_name", DEMO_PAIRS[0][1])
-    end_name = None
-    if end_options:
-        end_name = st.selectbox("終點", end_options,
-                                index=end_options.index(prev_end) if prev_end in end_options else 0)
-        st.session_state["end_name"] = end_name
-    else:
-        st.warning("從這個起點出發的路線尚未預先計算，請換一個起點。")
-    start = PLACES[start_name]
-    end = PLACES[end_name] if end_name else None
+    end_name = st.selectbox("終點", end_options,
+                            index=end_options.index(prev_end) if prev_end in end_options else 0)
+    st.session_state["end_name"] = end_name
+    start, end = PLACES[start_name], PLACES[end_name]
 
-    if local:
-        click_target = st.radio("點地圖時設定", ["不使用", "起點", "終點"], horizontal=True)
-        clicks = st.session_state.setdefault("clicks", {})
-        for target in ("起點", "終點"):
-            if clicks.get(target):
-                lon, lat = clicks[target]
-                # 點選的位置會蓋掉下拉選單，要說清楚，否則換選單沒反應會以為壞掉
-                st.caption(f"{target}改用地圖點選的位置（{lat:.4f}, {lon:.4f}），下拉選單暫時不使用。")
-                if target == "起點":
-                    start, start_name = clicks[target], "地圖點選的起點"
-                else:
-                    end, end_name = clicks[target], "地圖點選的終點"
-        if clicks and st.button("清除地圖點選"):
-            st.session_state["clicks"] = {}
-            st.rerun()
-        if start == end:
-            st.warning("起點與終點相同，請選擇不同的地點。")
+    click_target = st.radio("點地圖時設定", ["不使用", "起點", "終點"], horizontal=True)
+    clicks = st.session_state.setdefault("clicks", {})
+    for target in ("起點", "終點"):
+        if clicks.get(target):
+            lon, lat = clicks[target]
+            # 點選的位置會蓋掉下拉選單，要說清楚，否則換選單沒反應會以為壞掉
+            st.caption(f"{target}改用地圖點選的位置（{lat:.4f}, {lon:.4f}），下拉選單暫時不使用。")
+            if target == "起點":
+                start = tuple(clicks[target])
+            else:
+                end = tuple(clicks[target])
+    if clicks and st.button("清除地圖點選"):
+        st.session_state["clicks"] = {}
+        st.rerun()
+
+    snaps = {}
+    for target, p in (("起點", start), ("終點", end)):
+        if in_bbox(p):
+            snaps[target] = router.snap(get_graph(), p)
+            if snaps[target].dist_m > router.FAR_SNAP_M:
+                st.caption(f"{target}的定位點離道路較遠（約 {snaps[target].dist_m:,.0f} 公尺），"
+                           "路線從最近的道路起算。")
 
     period_name = st.selectbox("時段", [*PERIODS, CUSTOM], format_func=period_label)
     if period_name == CUSTOM:
@@ -130,7 +132,7 @@ with st.sidebar:
         period = PERIODS[period_name]
     st.session_state["last_period"] = period
     weather = st.selectbox("天候", list(WEATHERS))
-    st.caption("本機版：可在地圖上點選任意起訖點。" if local else "雲端版：只列出已預先計算路線的地點。")
+    st.caption("起訖點可選常用地點，或在地圖上點選。")
 
 st.title("雙北機車通勤路線事故比較")
 st.caption("比較同一組起訖點的候選路線，沿線過去一年（114 年）的機車事故多寡。"
@@ -148,56 +150,39 @@ with tab_explain:
 
 # ---------- 路線比較分頁 ----------
 with tab_routes:
-    if end is None:
-        st.info("請在左側選擇其他起點。")
+    outside = [t for t, p in (("起點", start), ("終點", end)) if not in_bbox(p)]
+    if outside:
+        st.warning(f"{'與'.join(outside)}在雙北範圍外，請換一個地點。")
         st.stop()
-    if start == end:
+    a, b = snaps["起點"], snaps["終點"]
+    if math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) < router.SAME_POINT_M:
         st.warning("起點與終點相同，請選擇不同的地點。")
         st.stop()
 
-    routes = routing.load_cached(cache_dir(), start, end)
-    if routes is None:
-        if not local:
-            st.warning("這組起訖點尚未預先計算。")
-            st.stop()
-        try:
-            routes = fetch_live(start, end, key, load_restricted())
-        except routing.GraphHopperError as e:
-            st.error(f"路線服務暫時無法使用：{e}")
-            st.stop()
-        if routes:
-            routing.save_cached(cache_dir(), start, end, routes)     # 重開伺服器後同一組不必再花額度
+    routes = compute_routes(start, end)
     if not routes:
-        st.warning("路線服務沒有回傳任何路線。")
+        st.warning("找不到這組起訖點之間的機車路線，請換一個地點。")
         st.stop()
 
-    restricted = load_restricted()
-    hits = [match_restricted(r, restricted) for r in routes]
     acc = filter_accidents(load_accidents(), period, weather)
-    scores = score_routes(routes, hits, acc)
+    scores = score_routes(routes, acc)
     lines = [route_line(r) for r in routes]
     near = [accidents_near(acc, ln) for ln in lines]
     hotspots = [find_hotspots(n, ln) for n, ln in zip(near, lines)]
 
-    ranked = scores.loc[scores["rank"] == 1, "route_id"]
-    default_rid = int(ranked.iloc[0]) if len(ranked) else 0
+    default_rid = int(scores.loc[scores["rank"] == 1, "route_id"].iloc[0])
     context = (start, end, period, weather)
     labels = [route_label(i) for i in range(len(routes))]
     if st.session_state.get("context") != context or st.session_state.get("selected_route") not in labels:
         st.session_state["context"] = context
         st.session_state["selected_route"] = labels[default_rid]
 
-    # 結論
-    if all(h.flagged for h in hits):
-        st.warning(f"這組起訖點的 {len(routes)} 條候選路線都經過禁行機車路段（地圖上的黑色虛線），"
-                   "機車不能照這些路線行駛，因此不排名。下方數字只供參考。")
-    else:
-        st.markdown(summary_text(scores, route_label))
+    st.markdown(summary_text(scores, route_label))
 
-    # 比較表，依排名排序，禁行的放最後
-    s = scores.loc[scores.sort_values("rank", na_position="last").index]
+    # 比較表，依排名排序
+    s = scores.sort_values("rank")
     table = pd.DataFrame({
-        "排名": [str(int(r)) if pd.notna(r) else "—" for r in s["rank"]],
+        "排名": [str(int(r)) for r in s["rank"]],
         "路線": [route_label(int(i)) for i in s["route_id"]],
         "時間（分）": s["minutes"],
         "距離（公里）": s["km"],
@@ -214,7 +199,8 @@ with tab_routes:
     })
     hours = "" if period_name == "全天" else f"（{period[0]}–{period[1]} 時）"
     st.caption(f"事故條件：{period_name}{hours}、天候{weather}。每公里事故是路線兩側 30 公尺內的事故數除以路線長度，"
-               "排名依每公里事故由少到多，經過禁行機車路段的路線不排名。")
+               "排名依每公里事故由少到多。路線由工具在 OpenStreetMap 道路上計算，已避開禁行機車路段，"
+               "行車時間是估計值。")
 
     map_col, list_col = st.columns([3, 2], gap="medium")
 
@@ -244,14 +230,15 @@ with tab_routes:
     with map_col:
         layers = st.pills("地圖圖層", LAYER_NAMES, selection_mode="multi", default=[LAYER_NAMES[0]],
                           key="layers")
-        m = build_map(routes, scores, hotspots, near, hits, heat_points(acc, lines), selected,
+        nearby_bans = restricted_near(load_restricted(), lines, RESTRICTED_MARGIN_M)
+        m = build_map(routes, scores, hotspots, near, nearby_bans, heat_points(acc, lines), selected,
                       layers=set(layers or []), endpoints=(start, end))
         center, zoom = route_view(routes)        # 明確指定，streamlit-folium 才不會沿用舊的視角
         out = st_folium(m, height=520, use_container_width=True, returned_objects=["last_clicked"],
                         center=center, zoom=zoom, key="map")
-        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。黑色虛線：禁行機車路段。"
+        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。黑色虛線：路線附近的禁行機車路段（路線已避開）。"
                    "橘色圓圈：熱點，越大事故越多，數字對應右側清單。熱度圖越紅代表事故越密集，只用來看周邊分布。")
-        if local and click_target != "不使用" and out and out.get("last_clicked"):
+        if click_target != "不使用" and out and out.get("last_clicked"):
             p = out["last_clicked"]
             lonlat = (round(p["lng"], 5), round(p["lat"], 5))
             if st.session_state.get("last_click_seen") != lonlat:

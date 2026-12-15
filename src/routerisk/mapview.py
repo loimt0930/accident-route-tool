@@ -14,7 +14,6 @@ from folium.plugins import HeatMap
 from pyproj import Transformer
 
 from routerisk.hotspots import Hotspot
-from routerisk.restricted import RestrictedHit
 from routerisk.routing import Route
 
 ROUTE_COLORS = ["#0072B2", "#6B4E16", "#EE3377"]
@@ -77,10 +76,11 @@ def _label_positions(n_routes: int, pts_len: int, rid: int) -> int:
 
 
 def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hotspot]],
-              near: list[pd.DataFrame], hits: list[RestrictedHit], heat: list[list[float]],
+              near: list[pd.DataFrame], restricted_lines: list, heat: list[list[float]],
               selected: int, layers=frozenset({LAYER_NAMES[0]}),
               endpoints: tuple | None = None) -> folium.Map:
-    """layers：要顯示的圖層名稱。圖層開關放在 Streamlit 側（重新執行時狀態不會跑掉），
+    """restricted_lines：路線附近的禁行機車路段（TWD97 LineString），畫成黑色虛線。
+    layers：要顯示的圖層名稱。圖層開關放在 Streamlit 側（重新執行時狀態不會跑掉），
     沒選的圖層不放進地圖，減少送到瀏覽器的資料。"""
     all_pts = [p for r in routes for p in _latlon(r)]
     center, zoom = initial_view(all_pts)
@@ -101,10 +101,11 @@ def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hot
             folium.PolyLine(pts, color=color, weight=10, opacity=0.4, tooltip=f"路線 {rid + 1}").add_to(m)
         pos = _label_positions(len(routes), len(pts), rid)
         folium.Marker(pts[pos], icon=_label(f"路線 {rid + 1}", color)).add_to(m)
-        for line in hits[rid].lines if hits[rid].flagged else []:
-            lon, lat = _TO_WGS84.transform(*line.xy)
-            folium.PolyLine(list(zip(lat, lon)), color=RESTRICTED_COLOR, weight=5,
-                            dash_array="8 6", tooltip="禁行機車路段").add_to(m)
+
+    for line in restricted_lines:          # 畫在路線之後的同一層，虛線讓底下的路線仍看得到
+        lon, lat = _TO_WGS84.transform(*line.xy)
+        folium.PolyLine(list(zip(lat, lon)), color=RESTRICTED_COLOR, weight=4, opacity=0.8,
+                        dash_array="8 6", tooltip="禁行機車路段（路線已避開）").add_to(m)
 
     if endpoints:
         for (lon, lat), text in zip(endpoints, ("起點", "終點")):

@@ -1,15 +1,14 @@
-"""常用地點與路線快取位置（設計文件第 9 節）。
+"""常用地點與示範用的起訖點組合。
 
-座標放在校門口或車站出入口外的道路上，讓 GraphHopper 吸附到外面的道路，
+座標放在校門口或車站出入口外的道路上，路線會從外面的道路起算，
 而不是校園或車站內部的通道。來源是 OSM 的出入口節點，見 docs/validation.md。
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from routerisk.routing import LonLat, cache_path
+from routerisk.routing import LonLat
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,14 +27,3 @@ PLACES: dict[str, LonLat] = {
 
 DEMO_PAIRS: list[tuple[str, str]] = [("臺大正門", "臺北車站"), ("臺大正門", "松山車站"),
                                      ("頂溪站", "臺北車站")]
-
-
-def cache_dir() -> Path:
-    env = os.environ.get("ROUTERISK_CACHE_DIR")
-    return Path(env) if env else ROOT / "data" / "route_cache"
-
-
-def cached_destinations(start_name: str) -> list[str]:
-    """從這個起點出發、已經有路線快取的終點，依 PLACES 的順序。"""
-    start = PLACES[start_name]
-    return [n for n, p in PLACES.items() if n != start_name and cache_path(cache_dir(), start, p).exists()]

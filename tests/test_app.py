@@ -1,57 +1,59 @@
-import shutil
 from pathlib import Path
 
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from routerisk import routing
-from routerisk.places import PLACES
+from routerisk import router
 
-FIXTURE = Path(__file__).parent / "fixtures" / "route_cache"
 APP = str(Path(__file__).parents[1] / "app.py")
 
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    """用假的路線快取；在暫存資料夾執行，讓 Streamlit 讀不到專案的 secrets.toml（預設為雲端版）；
-    路線服務一律換成會失敗的假函式，測試絕不花額度。"""
-    monkeypatch.setenv("ROUTERISK_CACHE_DIR", str(FIXTURE))
+    """在暫存資料夾執行，讓 Streamlit 讀不到專案的 secrets.toml；每個測試清掉 st.cache_data，
+    monkeypatch 的 find_routes 才不會被前一個測試的快取蓋過。"""
     monkeypatch.chdir(tmp_path)
-
-    def no_network(*a, **k):
-        raise routing.GraphHopperError("測試中不連線")
-    monkeypatch.setattr(routing, "fetch_routes", no_network)
+    st.cache_data.clear()
 
 
-def run_app(**secrets) -> AppTest:
+def run_app(clicks=None) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
-    for k, v in secrets.items():
-        at.secrets[k] = v
+    if clicks is not None:
+        at.session_state["clicks"] = clicks
     return at.run()
 
 
 def test_default_pair_renders():
     at = run_app()
     assert not at.exception
-    assert len(at.dataframe) == 1 and len(at.dataframe[0].value) >= 1
-
-
-def test_destination_options_exclude_start_and_uncached():
-    at = run_app()
-    assert at.sidebar.selectbox[1].options == ["臺北車站"]          # fixture 只有這一組快取
+    assert len(at.dataframe) == 1 and len(at.dataframe[0].value) >= 2
 
 
 def test_summary_and_ranked_table():
     at = run_app()
-    assert any("每公里事故最少" in md.value or "禁行機車路段" in md.value for md in at.markdown)
-    assert list(at.dataframe[0].value.columns[:2]) == ["排名", "路線"]
+    assert any("每公里事故最少" in md.value for md in at.markdown)
+    table = at.dataframe[0].value
+    assert list(table.columns[:2]) == ["排名", "路線"]
+    assert table["排名"].tolist() == [str(i) for i in range(1, len(table) + 1)]
 
 
-def test_uncached_pair_in_cloud_mode():
+def test_any_pair_of_common_places_works():
     at = run_app()
     at.sidebar.selectbox[0].set_value("內湖科學園區").run()
-    assert "尚未預先計算" in at.warning[0].value
+    assert not at.exception and not at.main.warning
+    assert len(at.dataframe) == 1
+
+
+def test_destination_options_exclude_start():
+    at = run_app()
+    assert "臺大正門" not in at.sidebar.selectbox[1].options
+    assert len(at.sidebar.selectbox[1].options) == 9
+
+
+def test_map_click_available_without_key():
+    at = run_app()
+    assert at.sidebar.radio[0].label == "點地圖時設定"
 
 
 def test_explain_tab_has_disclaimer():
@@ -76,45 +78,47 @@ def test_custom_period_shows_hour_inputs():
     assert "沿用上一次" in at.sidebar.warning[0].value and len(at.dataframe) == 1
 
 
-def test_local_mode_graphhopper_error(monkeypatch):
-    def boom(*a, **k):
-        raise routing.GraphHopperError("HTTP 429：limit")
-    monkeypatch.setattr(routing, "fetch_routes", boom)
-    at = run_app(GRAPHHOPPER_KEY="x")
-    at.sidebar.selectbox[0].set_value("內湖科學園區").run()
-    assert at.error[0].value.startswith("路線服務暫時無法使用")
+def test_caption_says_routes_avoid_restricted_roads():
+    at = run_app()
+    shown = " ".join(c.value for c in at.main.caption)
+    assert "已避開禁行機車路段" in shown and "行車時間是估計值" in shown
+    assert "不排名" not in shown
 
 
-def test_local_mode_writes_live_routes_to_cache(monkeypatch, tmp_path):
-    cache = tmp_path / "cache"
-    shutil.copytree(FIXTURE, cache)
-    monkeypatch.setenv("ROUTERISK_CACHE_DIR", str(cache))
-    sample = routing.load_cached(FIXTURE, PLACES["臺大正門"], PLACES["臺北車站"])
-    monkeypatch.setattr(routing, "fetch_routes", lambda *a, **k: sample)
-    st.cache_data.clear()
-    at = run_app(GRAPHHOPPER_KEY="x")
-    at.sidebar.selectbox[0].set_value("內湖科學園區").run()
-    assert not at.exception and not at.error
-    # 重開伺服器後同一組不必再花額度
-    assert routing.cache_path(cache, PLACES["內湖科學園區"], PLACES["臺北車站"]).exists()
+def _must_not_route(*a, **k):
+    raise AssertionError("這種情況不應計算路線")
 
 
-def test_same_clicked_start_and_end_warns_without_fetching(monkeypatch):
-    def must_not_call(*a, **k):
-        raise AssertionError("起訖點相同時不應呼叫路線服務")
-    monkeypatch.setattr(routing, "fetch_routes", must_not_call)
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.secrets["GRAPHHOPPER_KEY"] = "x"
-    at.session_state["clicks"] = {"起點": (121.55, 25.03), "終點": (121.55, 25.03)}
-    at.run()
+def test_same_snapped_point_warns(monkeypatch):
+    monkeypatch.setattr(router, "find_routes", _must_not_route)
+    at = run_app({"起點": (121.53500, 25.02000), "終點": (121.53504, 25.02002)})      # 相距約 5 公尺
     assert not at.exception and not at.error
     assert any("起點與終點相同" in w.value for w in at.main.warning)
 
 
+def test_click_outside_bbox_warns(monkeypatch):
+    monkeypatch.setattr(router, "find_routes", _must_not_route)
+    at = run_app({"起點": (120.30, 22.62)})                                           # 高雄
+    assert not at.exception
+    assert any("雙北範圍外" in w.value for w in at.main.warning)
+
+
+def test_no_route_found_message(monkeypatch):
+    monkeypatch.setattr(router, "find_routes", lambda *a, **k: [])
+    at = run_app()
+    assert not at.exception
+    assert any("找不到" in w.value for w in at.main.warning)
+    assert len(at.dataframe) == 0
+
+
+def test_far_snap_hint():
+    at = run_app({"起點": (121.59, 24.92)})                    # 翡翠水庫湖面，離道路約 1 公里
+    assert not at.exception
+    shown = " ".join(c.value for c in at.sidebar.caption)
+    assert "定位點離道路較遠" in shown
+
+
 def test_clicked_point_overriding_dropdown_is_shown_in_sidebar():
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.secrets["GRAPHHOPPER_KEY"] = "x"
-    at.session_state["clicks"] = {"起點": (121.55, 25.03)}
-    at.run()
+    at = run_app({"起點": (121.55, 25.03)})
     shown = " ".join(c.value for c in at.sidebar.caption)
     assert "起點改用地圖點選的位置" in shown and "25.0300" in shown

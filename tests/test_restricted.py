@@ -182,3 +182,19 @@ def test_extract_restricted_applies_overrides(tmp_path):
     assert set(df["osm_id"]) == {10, 12}
     assert df.set_index("osm_id").loc[12, "direction"] == "forward"
     assert df.set_index("osm_id").loc[10, "direction"] == "both"
+
+
+from shapely import LineString  # noqa: E402
+
+from routerisk.restricted import restricted_near  # noqa: E402
+
+X0, Y0 = 300000, 2770000
+
+
+def test_restricted_near_keeps_only_close_roads():
+    near_line = LineString([(X0, Y0 + 200), (X0 + 500, Y0 + 200)])
+    far_line = LineString([(X0, Y0 + 1500), (X0 + 500, Y0 + 1500)])
+    df = pd.DataFrame({"osm_id": [1, 2], "wkb": [shapely.to_wkb(near_line), shapely.to_wkb(far_line)]})
+    out = restricted_near(df, [LineString([(X0, Y0), (X0 + 1000, Y0)])], margin_m=300)
+    assert len(out) == 1 and out[0].equals(near_line)
+    assert restricted_near(df, [], margin_m=300) == []
