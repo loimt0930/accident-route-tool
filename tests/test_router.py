@@ -154,3 +154,11 @@ def test_real_graph_can_use_ziqiang_tunnel(g):
 def test_far_snap_distance_reported(g):
     s = snap(g, (121.5650, 25.0300))        # 象山一帶，離道路有一段距離也能吸附
     assert s.dist_m >= 0 and FAR_SNAP_M == 300
+
+
+@real
+def test_real_graph_excludes_every_override_ban(g):
+    from routerisk.restricted import OVERRIDES_PATH, load_overrides
+    ov = load_overrides(OVERRIDES_PATH)
+    banned = set(ov.loc[(ov["action"] == "ban") & (ov["direction"] == "both"), "osm_way_id"])
+    assert not banned & set(g.way_id.tolist())       # 含基隆路車行地下道 OSM 沒標的 10 段
