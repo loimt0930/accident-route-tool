@@ -179,18 +179,20 @@ with tab_explain:
 
 # ---------- 路線比較分頁 ----------
 with tab_routes:
+    # 停下來時地圖不會畫，點地圖造成的問題要從側欄改回來
+    fix_hint = "可按側欄的「清除地圖點選」，或在搜尋框重新選擇。" if clicks else "請在搜尋框重新選擇。"
     outside = [t for t, p in (("起點", start), ("終點", end)) if not in_bbox(p)]
     if outside:
-        st.warning(f"{'與'.join(outside)}在雙北範圍外，請換一個地點。")
+        st.warning(f"{'與'.join(outside)}在雙北範圍外，請換一個地點。{fix_hint}")
         st.stop()
     a, b = snaps["起點"], snaps["終點"]
     if math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) < router.SAME_POINT_M:
-        st.warning("起點與終點相同，請選擇不同的地點。")
+        st.warning(f"起點與終點相同，請選擇不同的地點。{fix_hint}")
         st.stop()
 
     routes = compute_routes(start, end)
     if not routes:
-        st.warning("找不到這組起訖點之間的機車路線，請換一個地點。")
+        st.warning(f"找不到這組起訖點之間的機車路線，請換一個地點。{fix_hint}")
         st.stop()
 
     acc = filter_accidents(load_accidents(), period, weather)

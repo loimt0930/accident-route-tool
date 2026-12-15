@@ -128,14 +128,14 @@ def test_same_snapped_point_warns(monkeypatch):
     monkeypatch.setattr(router, "find_routes", _must_not_route)
     at = run_app({"起點": (121.53500, 25.02000), "終點": (121.53504, 25.02002)})      # 相距約 5 公尺
     assert not at.exception and not at.error
-    assert any("起點與終點相同" in w.value for w in at.main.warning)
+    assert any("起點與終點相同" in w.value and "清除地圖點選" in w.value for w in at.main.warning)
 
 
 def test_click_outside_bbox_warns(monkeypatch):
     monkeypatch.setattr(router, "find_routes", _must_not_route)
     at = run_app({"起點": (120.30, 22.62)})                                           # 高雄
     assert not at.exception
-    assert any("雙北範圍外" in w.value for w in at.main.warning)
+    assert any("雙北範圍外" in w.value and "清除地圖點選" in w.value for w in at.main.warning)   # 地圖不畫了，要說怎麼改回來
 
 
 def test_no_route_found_message(monkeypatch):
