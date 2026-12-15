@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 
 import folium
+from branca.element import MacroElement
+from jinja2 import Template
 import pandas as pd
 import shapely
 from folium.plugins import HeatMap
@@ -75,6 +77,13 @@ def _label_positions(n_routes: int, pts_len: int, rid: int) -> int:
     return min(pts_len - 1, pts_len * (rid + 1) // (n_routes + 1))
 
 
+class _PhoneScroll(MacroElement):
+    """手機上關掉單指拖曳：地圖幾乎占滿螢幕寬，單指滑動要能捲動頁面。雙指縮放、+／− 按鈕與點選照常。"""
+    _template = Template("""{% macro script(this, kwargs) %}
+        if (L.Browser.mobile) { {{ this._parent.get_name() }}.dragging.disable(); }
+    {% endmacro %}""")
+
+
 def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hotspot]],
               near: list[pd.DataFrame], restricted_lines: list, heat: list[list[float]],
               selected: int, layers=frozenset({LAYER_NAMES[0]}),
@@ -88,6 +97,7 @@ def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hot
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True, scroll_wheel_zoom=False)
     # OSM 底圖調淡，橘色道路與黑色鐵道虛線才不會和熱點、禁行路段的顏色搶（CartoDB 淡色底圖需要金鑰）
     folium.TileLayer("OpenStreetMap", opacity=BASEMAP_OPACITY, control=False).add_to(m)
+    _PhoneScroll().add_to(m)
     # 不用 fit_bounds：地圖放在欄位裡時，Leaflet 在 iframe 量到寬度前就執行，會縮到整個城市
 
     order = [i for i in range(len(routes)) if i != selected] + ([selected] if selected < len(routes) else [])

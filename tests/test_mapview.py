@@ -109,3 +109,9 @@ def test_selected_route_drawn_last():
     lines = [c for c in m._children.values() if isinstance(c, folium.PolyLine) and c.options.get("color") in ROUTE_COLORS]
     assert lines[-1].options["color"] == ROUTE_COLORS[0]
     assert lines[-1].options["weight"] < lines[0].options["weight"]     # 未選的路線較寬、在下層
+
+
+def test_phone_swipe_scrolls_page_not_map():
+    # 手機上地圖幾乎占滿寬度，單指滑動要捲頁面；雙指縮放與點選照常
+    html = rendered(build_map(**sample_inputs(), selected=0))
+    assert "L.Browser.mobile" in html and "dragging.disable()" in html

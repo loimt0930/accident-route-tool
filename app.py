@@ -205,6 +205,8 @@ with st.sidebar:
 st.title("雙北機車通勤路線事故比較")
 st.caption("比較同一組起訖點的候選路線，沿線過去一年（114 年）的機車事故多寡。"
            "本工具只呈現過去事故紀錄，不代表未來一定安全。")
+st.markdown(f"目前比較：{ends['起點'].label} → {ends['終點'].label}。"
+            "起訖點、時段與天候在左側欄設定，手機上點左上角的 » 打開。")
 tab_routes, tab_explain = st.tabs(["路線比較", "資料與方法說明"])
 
 # ---------- 說明分頁（先畫，路線分頁中途停止時說明仍在） ----------
@@ -254,9 +256,9 @@ with tab_routes:
     table = pd.DataFrame({
         "排名": [str(int(r)) for r in s["rank"]],
         "路線": [route_label(int(i)) for i in s["route_id"]],
+        "每公里事故（起）": s["per_km"],             # 排名依據放前面，手機上不用往右捲就看得到
         "時間（分）": s["minutes"],
         "距離（公里）": s["km"],
-        "每公里事故（起）": s["per_km"],
         "事故數": s["n"],
         "死亡事故（A1）": s["n_a1"],
         "比較": s["compare"],

@@ -210,3 +210,15 @@ def test_restricted_wording_says_known_segments():
     text = " ".join(c.value for c in at.main.caption)
     assert "已避開已知的禁行機車路段" in text            # 禁行資料不完整，不說成全部避開
     assert "路線已避開）" not in text
+
+
+def test_main_page_names_the_pair_and_where_to_change_it():
+    # 手機上側欄預設收起，主畫面要說目前比的是哪兩點、去哪裡改
+    at = run_app(picked={"起點": common("頂溪站"), "終點": common("臺北車站")})
+    text = " ".join(m.value for m in at.main.markdown)
+    assert "頂溪站 → 臺北車站" in text and "側欄" in text
+
+
+def test_per_km_is_third_column():
+    at = run_app()
+    assert list(at.dataframe[0].value.columns[:3]) == ["排名", "路線", "每公里事故（起）"]
