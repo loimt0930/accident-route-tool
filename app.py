@@ -21,7 +21,7 @@ from streamlit_searchbox import st_searchbox
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from routerisk import geocode, router  # noqa: E402
+from routerisk import geocode, links, router  # noqa: E402
 from routerisk.accidents import BBOX  # noqa: E402
 from routerisk.hotspots import find_hotspots  # noqa: E402
 from routerisk.mapview import LAYER_NAMES, ROUTE_COLOR_NAMES, build_map, heat_points, route_view  # noqa: E402
@@ -89,11 +89,25 @@ def split_place(place: str) -> tuple[str, str]:
 
 # ---------- 側欄 ----------
 COMMON = geocode.common_places()
-# 目前選定的起訖點：搜尋框選了就更新，沒選過就是第一組示範起訖點
-picked = st.session_state.setdefault("picked", {
-    "起點": geocode.Place(DEMO_PAIRS[0][0], PLACES[DEMO_PAIRS[0][0]], geocode.COMMON_KIND),
-    "終點": geocode.Place(DEMO_PAIRS[0][1], PLACES[DEMO_PAIRS[0][1]], geocode.COMMON_KIND),
-})
+URL_KEYS = {"起點": "from", "終點": "to"}
+# 目前選定的起訖點：第一次載入時讀網址（書籤、分享的連結），讀不到就用第一組示範起訖點；
+# 之後搜尋框選了就更新
+if "picked" not in st.session_state:
+    initial = {
+        "起點": geocode.Place(DEMO_PAIRS[0][0], PLACES[DEMO_PAIRS[0][0]], geocode.COMMON_KIND),
+        "終點": geocode.Place(DEMO_PAIRS[0][1], PLACES[DEMO_PAIRS[0][1]], geocode.COMMON_KIND),
+    }
+    notes = []
+    for target, key in URL_KEYS.items():
+        if key in st.query_params:
+            place = links.decode_point(st.query_params[key])
+            if place is None:
+                notes.append(f"網址裡的{target}無法辨識，改用預設地點。")
+            else:
+                initial[target] = place
+    st.session_state["picked"] = initial
+    st.session_state["url_notes"] = notes
+picked = st.session_state["picked"]
 
 
 def search_places(term: str):
@@ -108,7 +122,18 @@ def on_pick(target: str):
             st.session_state["picked"][target] = place
             st.session_state["geocode_status"] = "ok"                     # 選好了，之前的搜尋提示不再適用
             st.session_state.setdefault("clicks", {}).pop(target, None)   # 新選的地點取代之前的地圖點選
+            st.session_state["url_notes"] = []
     return submit
+
+
+def swap_ends():
+    """起訖對調（回程用）。地圖點選跟著對調；兩個搜尋框清空，以側欄的「起點：…」為準。"""
+    p = st.session_state["picked"]
+    p["起點"], p["終點"] = p["終點"], p["起點"]
+    other = {"起點": "終點", "終點": "起點"}
+    st.session_state["clicks"] = {other[k]: v for k, v in st.session_state.get("clicks", {}).items()}
+    for target in ("起點", "終點"):
+        st.session_state.pop(f"search_{target}", None)   # 刪掉搜尋框的狀態，下次重畫成空白
 
 
 with st.sidebar:
@@ -118,6 +143,9 @@ with st.sidebar:
                      default_options=[(p.label, p) for p in COMMON], debounce=300,
                      submit_function=on_pick(target), key=f"search_{target}")
         st.caption(f"{target}：{picked[target].label}")
+    st.button("起訖對調", key="swap", on_click=swap_ends, help="回程時用，地圖點選的位置也會跟著對調。")
+    for note in st.session_state.get("url_notes", []):
+        st.caption(note)
     notice = GEOCODE_TEXT.get(st.session_state.get("geocode_status", "ok"))
     if notice:
         st.caption(notice)
@@ -137,6 +165,14 @@ with st.sidebar:
     if clicks and st.button("清除地圖點選"):
         st.session_state["clicks"] = {}
         st.rerun()
+
+    # 實際使用的起訖點（地圖點選優先）寫回網址，複製網址就能分享或存成書籤
+    ends = dict(picked)
+    for target, lonlat in clicks.items():
+        if lonlat:
+            lon, lat = lonlat
+            ends[target] = geocode.Place(f"地圖點選的位置（{lat:.4f}, {lon:.4f}）", (lon, lat), "地圖點選")
+    st.query_params.from_dict({URL_KEYS[t]: links.encode_point(p) for t, p in ends.items()})
 
     snaps = {}
     for target, p in (("起點", start), ("終點", end)):
@@ -161,7 +197,10 @@ with st.sidebar:
         period = PERIODS[period_name]
     st.session_state["last_period"] = period
     weather = st.selectbox("天候", list(WEATHERS))
-    st.caption("起訖點可輸入地址或地名、選常用地點，或在地圖上點選。門牌號碼常查不到，這時會定位到那條路。")
+    st.caption("起訖點可輸入地址或地名、選常用地點，或在地圖上點選。門牌號碼常查不到，這時會定位到那條路。"
+               "網址會記下目前的起訖點，可以存成書籤或分享。")
+    st.markdown(f"[回報路段錯誤]({links.report_url(ends['起點'], ends['終點'])})："
+                "路線經過禁行機車路段、單行道方向不對等，可以在 GitHub 回報（需要 GitHub 帳號）。")
 
 st.title("雙北機車通勤路線事故比較")
 st.caption("比較同一組起訖點的候選路線，沿線過去一年（114 年）的機車事故多寡。"

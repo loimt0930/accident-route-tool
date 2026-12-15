@@ -19,8 +19,10 @@ def isolated(monkeypatch, tmp_path):
     st.cache_data.clear()
 
 
-def run_app(clicks=None, picked=None, **state) -> AppTest:
+def run_app(clicks=None, picked=None, query=None, **state) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
+    for k, v in (query or {}).items():
+        at.query_params[k] = v
     if clicks is not None:
         at.session_state["clicks"] = clicks
     if picked is not None:
@@ -157,3 +159,47 @@ def test_clicked_point_overriding_dropdown_is_shown_in_sidebar():
     at = run_app({"起點": (121.55, 25.03)})
     shown = " ".join(c.value for c in at.sidebar.caption)
     assert "起點改用地圖點選的位置" in shown and "25.0300" in shown
+
+
+def test_url_sets_start_and_end():
+    at = run_app(query={"from": "頂溪站", "to": "臺北車站"})
+    assert not at.exception
+    assert "起點：頂溪站" in sidebar_text(at) and "終點：臺北車站" in sidebar_text(at)
+
+
+def test_url_accepts_coordinates():
+    at = run_app(query={"from": "121.53500,25.02000", "to": "臺北車站"})
+    assert not at.exception and not at.main.warning
+    assert "網址指定的位置" in sidebar_text(at)
+
+
+def test_unreadable_url_falls_back_to_default():
+    at = run_app(query={"from": "不存在的地方", "to": "臺北車站"})
+    assert not at.exception
+    assert "起點：臺大正門" in sidebar_text(at)
+    assert "網址裡的起點無法辨識" in sidebar_text(at)
+
+
+def test_url_follows_current_pair():
+    at = run_app(picked={"起點": common("內湖科學園區"), "終點": common("臺北車站")})
+    assert at.query_params["from"] == ["內湖科學園區"] or at.query_params["from"] == "內湖科學園區"
+    assert at.query_params["to"] in (["臺北車站"], "臺北車站")
+
+
+def test_swap_button_swaps_start_and_end():
+    at = run_app(picked={"起點": common("頂溪站"), "終點": common("臺北車站")})
+    at.button(key="swap").click().run()
+    assert not at.exception
+    assert "起點：臺北車站" in sidebar_text(at) and "終點：頂溪站" in sidebar_text(at)
+
+
+def test_swap_button_swaps_map_clicks_too():
+    at = run_app(clicks={"起點": (121.53500, 25.02000)})
+    at.button(key="swap").click().run()
+    assert at.session_state["clicks"] == {"終點": (121.53500, 25.02000)}
+
+
+def test_report_link_in_sidebar():
+    at = run_app()
+    links = " ".join(m.value for m in at.sidebar.markdown)
+    assert "回報路段錯誤" in links and "issues/new" in links
