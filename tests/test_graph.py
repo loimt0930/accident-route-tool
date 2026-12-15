@@ -45,12 +45,12 @@ def test_override_direction():
 
 
 def test_speed():
-    assert speed_kmh({"highway": "primary"}) == pytest.approx(40.0)
-    assert speed_kmh({"highway": "primary_link"}) == pytest.approx(40.0)
-    assert speed_kmh({"highway": "primary", "maxspeed": "60"}) == pytest.approx(48.0)
-    assert speed_kmh({"highway": "primary", "maxspeed": "60 km/h"}) == pytest.approx(48.0)
-    assert speed_kmh({"highway": "primary", "maxspeed": "abc"}) == pytest.approx(40.0)
-    assert speed_kmh({"highway": "living_street"}) == pytest.approx(16.0)
+    assert speed_kmh({"highway": "primary"}) == pytest.approx(45.0)        # 50 × 0.9
+    assert speed_kmh({"highway": "primary_link"}) == pytest.approx(45.0)
+    assert speed_kmh({"highway": "primary", "maxspeed": "60"}) == pytest.approx(54.0)
+    assert speed_kmh({"highway": "primary", "maxspeed": "60 km/h"}) == pytest.approx(54.0)
+    assert speed_kmh({"highway": "primary", "maxspeed": "abc"}) == pytest.approx(45.0)
+    assert speed_kmh({"highway": "living_street"}) == pytest.approx(18.0)
 
 
 SMALL_OSM = """<?xml version="1.0" encoding="UTF-8"?>
@@ -96,7 +96,7 @@ def test_build_oneway_has_one_direction(small_graph):
 def test_build_signal_delay(small_graph):
     g = small_graph
     for e in np.flatnonzero(g.way_id == 100):
-        travel = g.length_m[e] / (40.0 / 3.6)
+        travel = g.length_m[e] / (45.0 / 3.6)
         npts = g.geom_ptr[e + 1] - g.geom_ptr[e]
         extra = SIGNAL_DELAY_S if npts == 3 else 0
         assert g.time_s[e] == pytest.approx(travel + extra, rel=1e-4)

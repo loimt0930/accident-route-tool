@@ -22,8 +22,8 @@ SPEED_KMH: dict[str, float] = {          # 沒有 maxspeed 時的預設速度，
     "trunk": 60, "primary": 50, "secondary": 45, "tertiary": 40,
     "unclassified": 30, "residential": 30, "living_street": 20, "service": 20,
 }
-URBAN_FACTOR = 0.8                       # 機車市區行駛的折減係數
-SIGNAL_DELAY_S = 15                      # 每經過一個號誌節點加的秒數
+URBAN_FACTOR = 0.9                       # 機車市區行駛的折減係數
+SIGNAL_DELAY_S = 10                      # 每經過一個號誌節點加的秒數
 
 BLOCKING_ACCESS = {"no", "private"}
 MOTORCYCLE_OK = {"yes", "designated"}
