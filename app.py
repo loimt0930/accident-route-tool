@@ -35,7 +35,10 @@ PROCESSED = ROOT / "data" / "processed"
 CUSTOM = "自訂"
 DISTRICT = re.compile(r"^(臺北市|新北市)(\S{1,3}?區)")
 RESTRICTED_MARGIN_M = 300
-GEOCODE_FAILED_TEXT = "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選。"
+GEOCODE_TEXT = {
+    "failed": "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選。",
+    "empty": "找不到符合的地點，可以只寫路名或地標再試一次，或改選常用地點、在地圖上點選。",
+}
 
 st.set_page_config(layout="wide", page_title="機車通勤路線事故比較")
 
@@ -94,8 +97,8 @@ picked = st.session_state.setdefault("picked", {
 
 
 def search_places(term: str):
-    places, failed = geocode.suggest(term)
-    st.session_state["geocode_failed"] = failed
+    places, status = geocode.suggest(term)
+    st.session_state["geocode_status"] = status
     return [(p.label, p) for p in places]
 
 
@@ -103,6 +106,7 @@ def on_pick(target: str):
     def submit(place):
         if isinstance(place, geocode.Place):
             st.session_state["picked"][target] = place
+            st.session_state["geocode_status"] = "ok"                     # 選好了，之前的搜尋提示不再適用
             st.session_state.setdefault("clicks", {}).pop(target, None)   # 新選的地點取代之前的地圖點選
     return submit
 
@@ -114,8 +118,9 @@ with st.sidebar:
                      default_options=[(p.label, p) for p in COMMON], debounce=300,
                      submit_function=on_pick(target), key=f"search_{target}")
         st.caption(f"{target}：{picked[target].label}")
-    if st.session_state.get("geocode_failed"):
-        st.caption(GEOCODE_FAILED_TEXT)
+    notice = GEOCODE_TEXT.get(st.session_state.get("geocode_status", "ok"))
+    if notice:
+        st.caption(notice)
     start, end = picked["起點"].lonlat, picked["終點"].lonlat
 
     click_target = st.radio("點地圖時設定", ["不使用", "起點", "終點"], horizontal=True)

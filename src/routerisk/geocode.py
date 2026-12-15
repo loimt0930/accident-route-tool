@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+import time
 from functools import lru_cache
 from typing import Callable
 
@@ -21,6 +22,8 @@ USER_AGENT = "accident-route-tool (course project)"
 TIMEOUT_S = 3
 MAX_RESULTS = 8
 FETCH_LIMIT = 15                      # 合併、去重之前多拿一些
+COOLDOWN_S = 60                       # 查詢失敗後暫停的秒數，期間直接回報失敗，不再等逾時
+_down_until = 0.0
 LOW_PRIORITY = {"highway:bus_stop", "highway:platform", "public_transport:platform",
                 "amenity:bicycle_rental"}   # 公車站與 YouBike 站排在地標與道路之後
 HOUSE_NUMBER = re.compile(r"\d+(之\d+)?號.*$")
@@ -91,16 +94,26 @@ def _fetch(query: str, get: Callable) -> list[tuple[int, str, Place]]:
     return rows
 
 
+def _fetch_all(queries: list[str], get: Callable) -> list[tuple[int, str, Place]]:
+    """依序查每個寫法，其中一個失敗時保留其他的結果；全部失敗才丟 GeocodeError。"""
+    rows, errors = [], []
+    for q in queries:
+        try:
+            rows += _fetch(q, get)
+        except GeocodeError as e:
+            errors.append(e)
+    if len(errors) == len(queries):
+        raise errors[0]
+    return rows
+
+
 def _search(query: str, get: Callable) -> tuple[Place, ...]:
-    rows: list[tuple[int, str, Place]] = []
-    for q in _variants(query):
-        rows += _fetch(q, get)
+    rows = _fetch_all(_variants(query), get)
     if not rows and HOUSE_NUMBER.search(query):
         # 門牌常查不到：去掉門牌與行政區前綴，退一步找那條路
         road = ADMIN_PREFIX.sub("", HOUSE_NUMBER.sub("", query)).strip()
         if road and road != query:
-            for q in _variants(road):
-                rows += _fetch(q, get)
+            rows += _fetch_all(_variants(road), get)
     rows.sort(key=lambda r: r[0])            # 穩定排序：同優先順序保持 Photon 的相關度順序
     seen, out = set(), []
     for _, label, place in rows:
@@ -116,18 +129,29 @@ def _search_cached(query: str) -> tuple[Place, ...]:
 
 
 def search(query: str, get: Callable = requests.get) -> list[Place]:
-    """空字串回傳常用地點；否則查 Photon，限雙北範圍，最多 8 筆。失敗丟 GeocodeError（不快取）。"""
+    """空字串回傳常用地點；否則查 Photon，限雙北範圍，最多 8 筆。失敗丟 GeocodeError（不快取），之後 COOLDOWN_S 秒內不再查。"""
+    global _down_until
     query = query.strip()
     if not query:
         return common_places()
-    if get is requests.get:
-        return list(_search_cached(query))
-    return list(_search(query, get))
-
-
-def suggest(query: str, search_fn: Callable[[str], list[Place]] = search) -> tuple[list[Place], bool]:
-    """搜尋框用：回傳（建議清單, 是否失敗）。失敗時退回常用地點，頁面不出錯。"""
+    if time.monotonic() < _down_until:
+        raise GeocodeError("地址搜尋暫停中")
     try:
-        return search_fn(query), False
+        if get is requests.get:
+            return list(_search_cached(query))
+        return list(_search(query, get))
     except GeocodeError:
-        return common_places(), True
+        _down_until = time.monotonic() + COOLDOWN_S   # 全站共用：一個人遇到失敗，其他人也先不查
+        raise
+
+
+def suggest(query: str, search_fn: Callable[[str], list[Place]] = search) -> tuple[list[Place], str]:
+    """搜尋框用：回傳（建議清單, 狀態）。狀態是 ok、empty（查無結果）或 failed（服務失敗）；
+    後兩種退回常用地點，頁面不出錯。"""
+    try:
+        places = search_fn(query)
+    except GeocodeError:
+        return common_places(), "failed"
+    if not places:
+        return common_places(), "empty"
+    return places, "ok"

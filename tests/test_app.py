@@ -74,10 +74,16 @@ def test_searched_place_is_used_and_named():
 
 
 def test_geocode_failure_falls_back():
-    at = run_app(geocode_failed=True)
+    at = run_app(geocode_status="failed")
     assert not at.exception
     assert "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選" in sidebar_text(at)
     assert len(at.dataframe) == 1
+
+
+def test_empty_search_result_says_so():
+    at = run_app(geocode_status="empty")
+    assert not at.exception
+    assert "找不到符合的地點" in sidebar_text(at)
 
 
 def test_map_click_available_without_key():

@@ -36,6 +36,13 @@ def fake_get(responses):
     return get
 
 
+@pytest.fixture(autouse=True)
+def _photon_up():
+    geocode._down_until = 0.0            # 每個測試都從「服務正常」開始
+    yield
+    geocode._down_until = 0.0
+
+
 def feature(name, lon, lat, district="大安區", key="highway", value="primary", **extra):
     props = {"name": name, "district": district, "city": "臺北市", "osm_key": key, "osm_value": value, **extra}
     return {"geometry": {"coordinates": [lon, lat]}, "properties": props}
@@ -125,11 +132,38 @@ def test_bad_response_raises_geocode_error():
 def test_suggest_falls_back_to_common_places_on_failure():
     def broken(q):
         raise GeocodeError("down")
-    places, failed = suggest("公館", search_fn=broken)
-    assert failed
+    places, status = suggest("公館", search_fn=broken)
+    assert status == "failed"
     assert [p.label for p in places] == list(PLACES)
 
 
 def test_suggest_passes_results_through():
     one = [Place("公館（大安區）", (121.534, 25.014), "highway:primary")]
-    assert suggest("公館", search_fn=lambda q: one) == (one, False)
+    assert suggest("公館", search_fn=lambda q: one) == (one, "ok")
+
+
+def test_suggest_reports_empty_result_and_offers_common_places():
+    places, status = suggest("查不到的地方", search_fn=lambda q: [])
+    assert status == "empty"
+    assert [p.label for p in places] == list(PLACES)
+
+
+def test_one_failed_variant_keeps_the_other_results():
+    def get(url, params=None, headers=None, timeout=None):
+        if "臺" in params["q"]:
+            raise requests.Timeout("slow")
+        return FakeResp({"features": [feature("台大醫院", 121.519, 25.040, district="中正區")]})
+    assert [p.label for p in search("台大醫院", get=get)] == ["台大醫院（中正區）"]
+
+
+def test_failure_pauses_requests_for_a_while():
+    calls = []
+
+    def get(*a, **k):
+        calls.append(1)
+        raise requests.ConnectionError("down")
+    with pytest.raises(GeocodeError):
+        search("公館", get=get)
+    with pytest.raises(GeocodeError):
+        search("永和", get=get)
+    assert len(calls) == 1                # 第二次直接回報失敗，不再等逾時
