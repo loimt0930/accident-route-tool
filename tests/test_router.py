@@ -161,7 +161,16 @@ def test_real_graph_excludes_every_override_ban(g):
     from routerisk.restricted import OVERRIDES_PATH, load_overrides
     ov = load_overrides(OVERRIDES_PATH)
     banned = set(ov.loc[(ov["action"] == "ban") & (ov["direction"] == "both"), "osm_way_id"])
-    assert not banned & set(g.way_id.tolist())       # 含基隆路車行地下道 OSM 沒標的 10 段
+    assert not banned & set(g.way_id.tolist())
+
+
+@real
+def test_real_graph_keeps_short_keelung_underpass_and_drops_long_one(g):
+    # 松壽路至忠孝東路的短地下道 2022/08/22 起開放機車（北向 49153827、南向 49153830）
+    # 穿越信義路的長地下道標示 motorcycle=no（1457382191、1457382192）
+    ways = set(g.way_id.tolist())
+    assert {49153827, 49153830} <= ways
+    assert not {1457382191, 1457382192} & ways
 
 
 def _uses_named_road_between(g, route, name, lon_range):
