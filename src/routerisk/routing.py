@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import requests
@@ -34,6 +34,7 @@ class Route:
     distance_m: float
     time_s: float
     details: dict[str, list[list]]    # 各 detail 為 [from_idx, to_idx, value]
+    ways: list[tuple[int, bool]] = field(default_factory=list)   # 經過的 OSM way 與是否順向
 
 
 class GraphHopperError(Exception):
