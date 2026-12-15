@@ -66,9 +66,12 @@ def _prep(g: Graph) -> _Prep:
     hit = _PREP.get(id(g))
     if hit is not None and hit[0] is g:
         return hit[1]
-    index = {(int(a), int(b), int(w)): i for i, (a, b, w) in enumerate(zip(g.u, g.v, g.way_id))}
-    twin = np.array([index.get((int(b), int(a), int(w)), -1) for a, b, w in zip(g.u, g.v, g.way_id)],
-                    dtype=np.int64)
+    # 反向邊是同一條 way 沿相反方向建的那條邊（forward 相反）。只比 (u, v, way) 不夠：
+    # 環狀的單行 way 在兩點切開後，A→B 與 B→A 是兩段不同的路，都是順向
+    index = {(int(a), int(b), int(w), bool(f)): i
+             for i, (a, b, w, f) in enumerate(zip(g.u, g.v, g.way_id, g.forward))}
+    twin = np.array([index.get((int(b), int(a), int(w), not bool(f)), -1)
+                     for a, b, w, f in zip(g.u, g.v, g.way_id, g.forward)], dtype=np.int64)
     vert_edge = np.repeat(np.arange(len(g.u)), np.diff(g.geom_ptr))
     p = _Prep(twin=twin, tree=cKDTree(g.geom_xy), vert_edge=vert_edge)
     if len(_PREP) > 8:

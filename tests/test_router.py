@@ -50,6 +50,23 @@ def test_fastest_follows_oneway():
     assert (1, True) in fwd[0].ways
 
 
+def _oneway_loop():
+    """同一條單行的環狀 way 在 A、B 兩點切開：A→B 走直線，B→A 繞經 (500, 500)。兩條邊的 (u, v, way) 互為反向，但不是同一段路。"""
+    from dataclasses import replace
+    g = make_graph({"A": (0, 0), "B": (1000, 0)}, [("A", "B", 7, False, "環路"), ("B", "A", 7, False, "環路")])
+    arc = np.array([[1000, 0], [500, 500], [0, 0]], float) + [X0, Y0]
+    geoms = [g.geom_xy[0:2], arc]
+    length = np.array([1000.0, 2 * np.hypot(500, 500)])
+    return replace(g, length_m=length.astype(np.float32), time_s=(length / 10).astype(np.float32),
+                   geom_ptr=np.array([0, 2, 5], np.int32), geom_xy=np.concatenate(geoms))
+
+
+def test_oneway_loop_way_has_no_twin_and_goes_around():
+    loop = _oneway_loop()
+    r = find_routes(loop, ll(600, 10), ll(200, 10))
+    assert r[0].distance_m == pytest.approx(400 + 2 * np.hypot(500, 500) + 200, abs=2)
+
+
 def test_snap_projects_onto_edge():
     s = snap(SQUARE, ll(400, 30))
     assert SQUARE.way_id[s.edge] == 1
