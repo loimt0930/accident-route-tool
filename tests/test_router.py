@@ -162,3 +162,29 @@ def test_real_graph_excludes_every_override_ban(g):
     ov = load_overrides(OVERRIDES_PATH)
     banned = set(ov.loc[(ov["action"] == "ban") & (ov["direction"] == "both"), "osm_way_id"])
     assert not banned & set(g.way_id.tolist())       # 含基隆路車行地下道 OSM 沒標的 10 段
+
+
+def _uses_named_road_between(g, route, name, lon_range):
+    """路線有沒有經過名稱含 name、中點經度落在 lon_range 的路段（TWD97 轉回經緯度判斷）。"""
+    from pyproj import Transformer
+    to_ll = Transformer.from_crs(3826, 4326, always_xy=True)
+    used = {w for w, _ in route.ways}
+    for i in np.flatnonzero(np.isin(g.way_id, list(used))):
+        if name not in g.names[g.name_idx[i]]:
+            continue
+        pts = g.geom_xy[g.geom_ptr[i]:g.geom_ptr[i + 1]]
+        lon, _ = to_ll.transform(*pts.mean(axis=0))
+        if lon_range[0] < lon < lon_range[1]:
+            return True
+    return False
+
+
+@real
+@pytest.mark.parametrize("start, end", [
+    ((121.5115, 25.0466), (121.5225, 25.0461)),     # 北門→中山北路以東（西往東）
+    ((121.5225, 25.0461), (121.5115, 25.0466)),     # 反方向（東往西）
+])
+def test_real_graph_avoids_zhongxiao_west_road_section(g, start, end):
+    # 官方清單：忠孝西路一段重慶南路至中山北路，雙向禁行機車；OSM 只標了地下道與引道
+    for r in find_routes(g, start, end):
+        assert not _uses_named_road_between(g, r, "忠孝西路", (121.5130, 121.5195))
