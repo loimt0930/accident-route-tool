@@ -133,3 +133,52 @@ def test_perpendicular_crossing_is_below_threshold():
 def test_no_restricted_roads():
     hit = match_restricted(route_along(LINE_1KM, "", "road"), restricted_df(LINE_1KM, "", "road").iloc[0:0])
     assert hit.overlap_m == 0 and hit.lines == [] and hit.names == []
+
+
+from routerisk.restricted import OVERRIDES_PATH, apply_override, load_overrides  # noqa: E402
+
+OV_COLS = "osm_way_id,action,direction,reason,source,checked\n"
+
+
+def _ov(rows):
+    return pd.DataFrame(rows, columns=["osm_way_id", "action", "direction", "reason", "source", "checked"])
+
+
+def test_load_overrides_rejects_bad_action(tmp_path):
+    p = tmp_path / "ov.csv"
+    p.write_text(OV_COLS + "1,maybe,both,x,y,2026-12-15\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_overrides(p)
+
+
+def test_load_overrides_rejects_bad_direction(tmp_path):
+    p = tmp_path / "ov.csv"
+    p.write_text(OV_COLS + "1,ban,north,x,y,2026-12-15\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_overrides(p)
+
+
+def test_override_ban_and_allow():
+    ov = _ov([[1, "ban", "forward", "", "x", "2026-12-15"], [2, "allow", "both", "", "y", "2026-12-15"]])
+    assert apply_override(1, None, ov) == ("explicit", "forward")
+    assert apply_override(2, "inferred", ov) == (None, "both")
+    assert apply_override(3, "inferred", ov) == ("inferred", "both")
+    assert apply_override(3, None, ov) == (None, "both")
+
+
+def test_overrides_file_is_valid():
+    ov = load_overrides(OVERRIDES_PATH)
+    assert ov["osm_way_id"].dtype.kind == "i"
+    assert len(ov[ov.action == "ban"]) >= 3
+    assert ov["osm_way_id"].is_unique
+    # 三處官方禁行各至少一條
+    for key in ("堤頂大道一段", "大直橋往明水路", "環河北路"):
+        assert ov["reason"].str.contains(key).any()
+
+
+def test_extract_restricted_applies_overrides(tmp_path):
+    ov = _ov([[12, "ban", "forward", "", "x", "2026-12-15"], [11, "allow", "both", "", "y", "2026-12-15"]])
+    df = extract_restricted(write_osm_fixture(tmp_path), overrides=ov)
+    assert set(df["osm_id"]) == {10, 12}
+    assert df.set_index("osm_id").loc[12, "direction"] == "forward"
+    assert df.set_index("osm_id").loc[10, "direction"] == "both"

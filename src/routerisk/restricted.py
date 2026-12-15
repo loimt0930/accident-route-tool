@@ -20,6 +20,49 @@ MOTORCYCLE_ALLOWED = {"yes", "designated"}
 MIN_OVERLAP_M = 50
 MATCH_BUFFER_M = 10
 
+ROOT = Path(__file__).resolve().parents[2]
+OVERRIDES_PATH = ROOT / "data" / "restricted_overrides.csv"
+OVERRIDE_COLS = ["osm_way_id", "action", "direction", "reason", "source", "checked"]
+ACTIONS = {"ban", "allow"}
+DIRECTIONS = {"both", "forward", "backward"}
+
+
+def load_overrides(path: Path = OVERRIDES_PATH) -> pd.DataFrame:
+    """讀禁行修正清單。action 為 ban 或 allow，direction 為 both、forward、backward（相對 way 的節點順序）。"""
+    df = pd.read_csv(path, dtype={"osm_way_id": "int64"}, keep_default_na=False)
+    missing = set(OVERRIDE_COLS) - set(df.columns)
+    if missing:
+        raise ValueError(f"修正清單缺少欄位：{sorted(missing)}")
+    bad = set(df["action"]) - ACTIONS
+    if bad:
+        raise ValueError(f"修正清單的 action 只能是 ban 或 allow：{sorted(bad)}")
+    bad = set(df["direction"]) - DIRECTIONS
+    if bad:
+        raise ValueError(f"修正清單的 direction 只能是 both、forward、backward：{sorted(bad)}")
+    if not df["osm_way_id"].is_unique:
+        raise ValueError("修正清單有重複的 osm_way_id")
+    return df[OVERRIDE_COLS]
+
+
+def empty_overrides() -> pd.DataFrame:
+    return pd.DataFrame({c: pd.Series(dtype="int64" if c == "osm_way_id" else "object")
+                         for c in OVERRIDE_COLS})
+
+
+def apply_override(way_id: int, reason: str | None, overrides: pd.DataFrame) -> tuple[str | None, str]:
+    """把修正清單套到一條 way 的禁行判斷上，回傳（禁行原因或 None, 禁行方向）。
+
+    ban：不論原規則，這條 way 在指定方向禁行，原因記為 explicit（官方資料）。
+    allow：這條 way 不禁行。沒有列在清單的 way 照原規則，方向為 both。
+    """
+    hit = overrides[overrides["osm_way_id"] == way_id]
+    if hit.empty:
+        return reason, "both"
+    row = hit.iloc[0]
+    if row["action"] == "allow":
+        return None, "both"
+    return "explicit", row["direction"]
+
 
 def structure_of(tags: Mapping[str, str]) -> str:
     """路段結構：bridge、tunnel 或 road。標記值存在且不是 no 就算數（viaduct 算 bridge）。"""
@@ -76,24 +119,31 @@ def _conditional_bans_small(value: str) -> bool:
 _TO_TWD97 = Transformer.from_crs("EPSG:4326", "EPSG:3826", always_xy=True)
 
 
-def extract_restricted(osm_path: Path, bbox: dict = BBOX) -> pd.DataFrame:
+def extract_restricted(osm_path: Path, bbox: dict = BBOX,
+                       overrides: pd.DataFrame | None = None) -> pd.DataFrame:
     """從 OSM 檔取出 bbox 內（以第一個節點判斷）的禁行機車路段，座標為 EPSG:3826。
+
+    overrides 為修正清單（見 load_overrides），direction 欄記錄禁行方向。
 
     osmium 只在這裡匯入，畫面程式匯入本模組時不需要它。
     """
     import osmium
 
     class _RestrictedHandler(osmium.SimpleHandler):
-        def __init__(self, bbox: dict):
+        def __init__(self, bbox: dict, overrides: pd.DataFrame):
             super().__init__()
             self.bbox = bbox
+            self.overrides = overrides
+            self.override_ids = set(overrides["osm_way_id"].tolist())
             self.rows: list[dict] = []
 
         def way(self, w):
             tags = {t.k: t.v for t in w.tags}
             if "highway" not in tags:
                 return
-            reason = is_restricted(tags)
+            reason, direction = is_restricted(tags), "both"
+            if w.id in self.override_ids:
+                reason, direction = apply_override(w.id, reason, self.overrides)
             if reason is None:
                 return
             try:
@@ -113,12 +163,13 @@ def extract_restricted(osm_path: Path, bbox: dict = BBOX) -> pd.DataFrame:
                 "highway": tags["highway"],
                 "structure": structure_of(tags),
                 "reason": reason,
+                "direction": direction,
                 "wkb": shapely.to_wkb(shapely.LineString(list(zip(xs, ys)))),
             })
 
-    h = _RestrictedHandler(bbox)
+    h = _RestrictedHandler(bbox, empty_overrides() if overrides is None else overrides)
     h.apply_file(str(osm_path), locations=True)
-    cols = ["osm_id", "name", "highway", "structure", "reason", "wkb"]
+    cols = ["osm_id", "name", "highway", "structure", "reason", "direction", "wkb"]
     return pd.DataFrame(h.rows, columns=cols)
 
 

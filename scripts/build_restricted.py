@@ -2,6 +2,7 @@
 
 用法：python scripts/build_restricted.py
 輸入：data/raw/osm/taiwan-latest.osm.pbf（Geofabrik，不進 repo）
+修正：data/restricted_overrides.csv（官方禁行清單補正）
 輸出：data/processed/restricted_roads.parquet、data/processed/restricted_summary.json
 """
 
@@ -14,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from routerisk.restricted import extract_restricted  # noqa: E402
+from routerisk.restricted import OVERRIDES_PATH, extract_restricted, load_overrides  # noqa: E402
 
 PBF = ROOT / "data" / "raw" / "osm" / "taiwan-latest.osm.pbf"
 OUT_DIR = ROOT / "data" / "processed"
@@ -23,7 +24,7 @@ OUT_DIR = ROOT / "data" / "processed"
 def main() -> int:
     if not PBF.exists():
         sys.exit(f"找不到 {PBF}，請先從 https://download.geofabrik.de/asia/taiwan-latest.osm.pbf 下載")
-    df = extract_restricted(PBF)
+    df = extract_restricted(PBF, overrides=load_overrides(OVERRIDES_PATH))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUT_DIR / "restricted_roads.parquet"
     df.to_parquet(out, index=False, compression="zstd")
