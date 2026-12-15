@@ -84,7 +84,7 @@ def test_route_number_labels_rendered():
 def test_nearby_restricted_roads_drawn_dashed():
     html = rendered(build_map(**sample_inputs(), selected=0))
     assert RESTRICTED_COLOR in html and "dashArray" in html
-    assert "禁行機車路段（路線已避開）" in html
+    assert "已知的禁行機車路段" in html
 
 
 def test_no_restricted_roads_nearby():

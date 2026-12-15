@@ -269,7 +269,7 @@ with tab_routes:
     })
     hours = "" if period_name == "全天" else f"（{period[0]}–{period[1]} 時）"
     st.caption(f"事故條件：{period_name}{hours}、天候{weather}。每公里事故是路線兩側 30 公尺內的事故數除以路線長度，"
-               "排名依每公里事故由少到多。路線由工具在 OpenStreetMap 道路上計算，已避開禁行機車路段，"
+               "排名依每公里事故由少到多。路線由工具在 OpenStreetMap 道路上計算，已避開已知的禁行機車路段，"
                "行車時間是估計值。")
 
     map_col, list_col = st.columns([3, 2], gap="medium")
@@ -306,7 +306,7 @@ with tab_routes:
         center, zoom = route_view(routes)        # 明確指定，streamlit-folium 才不會沿用舊的視角
         out = st_folium(m, height=520, use_container_width=True, returned_objects=["last_clicked"],
                         center=center, zoom=zoom, key="map")
-        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。黑色虛線：路線附近的禁行機車路段（路線已避開）。"
+        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。黑色虛線：路線附近已知的禁行機車路段，路線不會經過。"
                    "橘色圓圈：熱點，越大事故越多，數字對應右側清單。熱度圖越紅代表事故越密集，只用來看周邊分布。")
         if click_target != "不使用" and out and out.get("last_clicked"):
             p = out["last_clicked"]

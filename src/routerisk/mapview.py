@@ -105,7 +105,7 @@ def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hot
     for line in restricted_lines:          # 畫在路線之後的同一層，虛線讓底下的路線仍看得到
         lon, lat = _TO_WGS84.transform(*line.xy)
         folium.PolyLine(list(zip(lat, lon)), color=RESTRICTED_COLOR, weight=4, opacity=0.8,
-                        dash_array="8 6", tooltip="禁行機車路段（路線已避開）").add_to(m)
+                        dash_array="8 6", tooltip="已知的禁行機車路段").add_to(m)
 
     if endpoints:
         for (lon, lat), text in zip(endpoints, ("起點", "終點")):

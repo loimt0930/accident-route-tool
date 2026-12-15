@@ -118,7 +118,7 @@ def test_custom_period_shows_hour_inputs():
 def test_caption_says_routes_avoid_restricted_roads():
     at = run_app()
     shown = " ".join(c.value for c in at.main.caption)
-    assert "已避開禁行機車路段" in shown and "行車時間是估計值" in shown
+    assert "已避開已知的禁行機車路段" in shown and "行車時間是估計值" in shown
     assert "不排名" not in shown
 
 
@@ -203,3 +203,10 @@ def test_report_link_in_sidebar():
     at = run_app()
     links = " ".join(m.value for m in at.sidebar.markdown)
     assert "回報路段錯誤" in links and "issues/new" in links
+
+
+def test_restricted_wording_says_known_segments():
+    at = run_app()
+    text = " ".join(c.value for c in at.main.caption)
+    assert "已避開已知的禁行機車路段" in text            # 禁行資料不完整，不說成全部避開
+    assert "路線已避開）" not in text
