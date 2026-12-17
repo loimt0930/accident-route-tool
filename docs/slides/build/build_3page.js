@@ -142,18 +142,17 @@ function arrow(s, x1, y1, x2, y2) {
   box(s, "OpenStreetMap", "PBF，330 MB", X[0], Y[1], W, H);
   box(s, "官方禁行清單", "CSV，33 條道路", X[0], Y[2], W, H);
   box(s, "清理與合併事故", "pandas、pyproj", X[1], Y[0], W, H);
-  box(s, "建立機車路網\n取出禁行路段", "pyosmium、SciPy", X[1], Y[1], W, tall);
+  box(s, "建立機車路網\n排除禁行路段", "pyosmium、SciPy", X[1], Y[1], W, tall);
   box(s, "機車事故", "Parquet，3.2 MB", X[2], Y[0], W, H);
   box(s, "機車路網", "NumPy NPZ，11.5 MB", X[2], Y[1], W, H);
-  box(s, "禁行機車路段", "Parquet，0.3 MB", X[2], Y[2], W, H);
   box(s, "每公里事故、熱點", "Shapely、pandas", X[3], Y[0], W, H);
   box(s, "候選路線", "SciPy Dijkstra", X[3], Y[1], W, H);
   box(s, "比較表、熱點清單", "Streamlit", X[4], Y[0], W, H);
-  box(s, "地圖", "Folium", X[4], Y[1], W, tall);
+  box(s, "地圖", "Folium", X[4], Y[1], W, H);
   const m = i => Y[i] + H / 2;
-  for (const i of [0, 1, 2]) { arrow(s, X[0] + W, m(i), X[1], m(i)); arrow(s, X[1] + W, m(i), X[2], m(i)); }
+  for (const i of [0, 1, 2]) arrow(s, X[0] + W, m(i), X[1], m(i));
+  for (const i of [0, 1]) arrow(s, X[1] + W, m(i), X[2], m(i));
   for (const i of [0, 1]) { arrow(s, X[2] + W, m(i), X[3], m(i)); arrow(s, X[3] + W, m(i), X[4], m(i)); }
-  arrow(s, X[2] + W, m(2), X[4], m(2));
   arrow(s, X[3] + W / 2, Y[1], X[3] + W / 2, Y[0] + H);
   text(s, "圖 2　資料流程。前三層先在本機處理好，線上版只讀取 Parquet 與 NPZ，輸入的地址另由 Photon API (JSON) 查座標",
     { x: 0.6, y: 4.42, w: 12.1, h: 0.28, fontSize: 12 });
