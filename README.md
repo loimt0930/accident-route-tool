@@ -60,7 +60,7 @@ python3.11 -m venv .venv
 .venv/bin/python scripts/build_graph.py
 ```
 
-第一個指令產生 `data/processed/restricted_roads.parquet`（禁行機車路段，地圖上的黑色虛線），第二個指令產生 `data/processed/moto_graph.npz`（雙北機車路網，約 12 MB，建置約 1 分鐘）。OpenStreetMap 沒標到的禁行路段寫在 `data/restricted_overrides.csv`，每列附來源與查核日期，修改後兩個指令都要重跑。兩份結果都已放進 repo，只有更新圖資或修正清單時才需要重跑。
+第一個指令產生 `data/processed/restricted_roads.parquet`（禁行機車路段，建路網時排除），第二個指令產生 `data/processed/moto_graph.npz`（雙北機車路網，約 12 MB，建置約 1 分鐘）。OpenStreetMap 沒標到的禁行路段寫在 `data/restricted_overrides.csv`，每列附來源與查核日期，修改後兩個指令都要重跑。兩份結果都已放進 repo，只有更新圖資或修正清單時才需要重跑。
 
 ## 執行
 

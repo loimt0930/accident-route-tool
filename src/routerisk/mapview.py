@@ -21,7 +21,6 @@ from routerisk.routing import Route
 ROUTE_COLORS = ["#0072B2", "#6B4E16", "#EE3377"]
 ROUTE_COLOR_NAMES = ["藍", "褐", "洋紅"]
 HOTSPOT_COLOR = "#D55E00"
-RESTRICTED_COLOR = "#222222"
 HEAT_MARGIN_M = 1000
 BASEMAP_OPACITY = 0.5
 LAYER_NAMES = ("熱點", "沿線事故點", "事故熱度圖")
@@ -85,17 +84,17 @@ class _PhoneScroll(MacroElement):
 
 
 def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hotspot]],
-              near: list[pd.DataFrame], restricted_lines: list, heat: list[list[float]],
+              near: list[pd.DataFrame], heat: list[list[float]],
               selected: int, layers=frozenset({LAYER_NAMES[0]}),
               endpoints: tuple | None = None) -> folium.Map:
-    """restricted_lines：路線附近的禁行機車路段（TWD97 LineString），畫成黑色虛線。
+    """禁行機車路段不畫：它們常是路線正上方的高架或旁邊分開畫的車道，畫出來會像路線經過禁行路段。
     layers：要顯示的圖層名稱。圖層開關放在 Streamlit 側（重新執行時狀態不會跑掉），
     沒選的圖層不放進地圖，減少送到瀏覽器的資料。"""
     all_pts = [p for r in routes for p in _latlon(r)]
     center, zoom = initial_view(all_pts)
     # 關掉滾輪縮放：捲動頁面經過地圖時才不會意外縮放，改用 +／− 按鈕
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True, scroll_wheel_zoom=False)
-    # OSM 底圖調淡，橘色道路與黑色鐵道虛線才不會和熱點、禁行路段的顏色搶（CartoDB 淡色底圖需要金鑰）
+    # OSM 底圖調淡，橘色道路與黑色鐵道虛線才不會和路線、熱點的顏色搶（CartoDB 淡色底圖需要金鑰）
     folium.TileLayer("OpenStreetMap", opacity=BASEMAP_OPACITY, control=False).add_to(m)
     _PhoneScroll().add_to(m)
     # 不用 fit_bounds：地圖放在欄位裡時，Leaflet 在 iframe 量到寬度前就執行，會縮到整個城市
@@ -111,11 +110,6 @@ def build_map(routes: list[Route], scores: pd.DataFrame, hotspots: list[list[Hot
             folium.PolyLine(pts, color=color, weight=10, opacity=0.4, tooltip=f"路線 {rid + 1}").add_to(m)
         pos = _label_positions(len(routes), len(pts), rid)
         folium.Marker(pts[pos], icon=_label(f"路線 {rid + 1}", color)).add_to(m)
-
-    for line in restricted_lines:          # 畫在路線之後的同一層，虛線讓底下的路線仍看得到
-        lon, lat = _TO_WGS84.transform(*line.xy)
-        folium.PolyLine(list(zip(lat, lon)), color=RESTRICTED_COLOR, weight=4, opacity=0.8,
-                        dash_array="8 6", tooltip="已知的禁行機車路段").add_to(m)
 
     if endpoints:
         for (lon, lat), text in zip(endpoints, ("起點", "終點")):

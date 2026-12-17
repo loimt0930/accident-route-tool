@@ -26,7 +26,6 @@ from routerisk.accidents import BBOX  # noqa: E402
 from routerisk.hotspots import find_hotspots  # noqa: E402
 from routerisk.mapview import LAYER_NAMES, ROUTE_COLOR_NAMES, build_map, heat_points, route_view  # noqa: E402
 from routerisk.places import DEMO_PAIRS, PLACES  # noqa: E402
-from routerisk.restricted import restricted_near  # noqa: E402
 from routerisk.scoring import (  # noqa: E402
     PERIODS, WEATHERS, accidents_near, filter_accidents, route_line, score_routes, summary_text,
 )
@@ -34,7 +33,6 @@ from routerisk.scoring import (  # noqa: E402
 PROCESSED = ROOT / "data" / "processed"
 CUSTOM = "自訂"
 DISTRICT = re.compile(r"^(臺北市|新北市)(\S{1,3}?區)")
-RESTRICTED_MARGIN_M = 300
 GEOCODE_TEXT = {
     "failed": "地址搜尋暫時無法使用，請改選常用地點或在地圖上點選。",
     "empty": "找不到符合的地點，可以只寫路名或地標再試一次，或改選常用地點、在地圖上點選。",
@@ -46,11 +44,6 @@ st.set_page_config(layout="wide", page_title="機車通勤路線事故比較")
 @st.cache_data
 def load_accidents() -> pd.DataFrame:
     return pd.read_parquet(PROCESSED / "accidents_taipei.parquet")
-
-
-@st.cache_data
-def load_restricted() -> pd.DataFrame:
-    return pd.read_parquet(PROCESSED / "restricted_roads.parquet")
 
 
 @st.cache_resource(show_spinner="載入路網中……")
@@ -302,13 +295,12 @@ with tab_routes:
     with map_col:
         layers = st.pills("地圖圖層", LAYER_NAMES, selection_mode="multi", default=[LAYER_NAMES[0]],
                           key="layers")
-        nearby_bans = restricted_near(load_restricted(), lines, RESTRICTED_MARGIN_M)
-        m = build_map(routes, scores, hotspots, near, nearby_bans, heat_points(acc, lines), selected,
+        m = build_map(routes, scores, hotspots, near, heat_points(acc, lines), selected,
                       layers=set(layers or []), endpoints=(start, end))
         center, zoom = route_view(routes)        # 明確指定，streamlit-folium 才不會沿用舊的視角
         out = st_folium(m, height=520, use_container_width=True, returned_objects=["last_clicked"],
                         center=center, zoom=zoom, key="map")
-        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。黑色虛線：路線附近已知的禁行機車路段，路線不會經過。"
+        st.caption("粗線是目前選的路線，淡色寬線是其他候選路線。"
                    "橘色圓圈：熱點，越大事故越多，數字對應右側清單。熱度圖越紅代表事故越密集，只用來看周邊分布。")
         if click_target != "不使用" and out and out.get("last_clicked"):
             p = out["last_clicked"]

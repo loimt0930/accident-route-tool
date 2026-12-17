@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import shapely
 from pyproj import Transformer
@@ -263,16 +262,3 @@ def match_restricted(route: Route, restricted: pd.DataFrame) -> RestrictedHit:
                 seen.append(names[k])
     hit.names = seen
     return hit
-
-
-def restricted_near(restricted: pd.DataFrame, lines: list, margin_m: float = 300) -> list:
-    """路線（TWD97 LineString）兩側 margin_m 公尺內的禁行機車路段，給地圖畫出路線避開了哪些路。"""
-    if not lines or restricted.empty:
-        return []
-    geoms = shapely.from_wkb(restricted["wkb"].to_numpy())
-    area = shapely.union_all([ln.buffer(margin_m) for ln in lines])
-    hit = shapely.STRtree(geoms).query(area, predicate="intersects")
-    parts = []
-    for g in geoms[np.sort(hit)]:
-        parts.extend(_parts(g))
-    return parts

@@ -9,7 +9,6 @@ from routerisk.hotspots import Hotspot
 from routerisk.mapview import (
     HOTSPOT_COLOR,
     LAYER_NAMES,
-    RESTRICTED_COLOR,
     ROUTE_COLORS,
     build_map,
     heat_points,
@@ -45,12 +44,11 @@ def sample_inputs():
         xy = [(X0 + 100 * i, Y0 + 1000 * row) for i in range(21)]
         routes.append(Route([_TO_WGS84.transform(x, y) for x, y in xy], 2000, 600 + 60 * row, {}))
     near = [make_acc([X0 + 100, X0 + 900], [Y0 + 1000 * r] * 2) for r in range(3)]
-    restricted_lines = [LineString([(X0, Y0 + 2500), (X0 + 800, Y0 + 2500)])]
     scores = score_routes(routes, pd.concat(near, ignore_index=True))
     hotspots = [[hotspot(1, X0 + 100, Y0), hotspot(2, X0 + 900, Y0)], [], []]
     heat = heat_points(pd.concat(near, ignore_index=True), [LineString([(X0, Y0), (X0 + 2000, Y0)])])
     return dict(routes=routes, scores=scores, hotspots=hotspots, near=near,
-                restricted_lines=restricted_lines, heat=heat)
+                heat=heat)
 
 
 def groups_of(m):
@@ -81,20 +79,15 @@ def test_route_number_labels_rendered():
     assert all(f">路線 {i}<" in html for i in (1, 2, 3))
 
 
-def test_nearby_restricted_roads_drawn_dashed():
+def test_no_restricted_roads_on_map():
+    # 禁行路段常是高架或分開畫的車道，畫出來會像路線經過禁行路段，所以地圖不畫
     html = rendered(build_map(**sample_inputs(), selected=0))
-    assert RESTRICTED_COLOR in html and "dashArray" in html
-    assert "已知的禁行機車路段" in html
-
-
-def test_no_restricted_roads_nearby():
-    html = build_map(**{**sample_inputs(), "restricted_lines": []}, selected=0).get_root().render()
-    assert RESTRICTED_COLOR not in html
+    assert "\"dashArray\": \"" not in html and "禁行" not in html     # folium 對實線也會寫 "dashArray": null
 
 
 def test_palette_is_distinct():
-    colors = ROUTE_COLORS + [HOTSPOT_COLOR, RESTRICTED_COLOR]
-    assert len(ROUTE_COLORS) == 3 and len(set(c.lower() for c in colors)) == 5
+    colors = ROUTE_COLORS + [HOTSPOT_COLOR]
+    assert len(ROUTE_COLORS) == 3 and len(set(c.lower() for c in colors)) == 4
 
 
 def test_heat_points_clip_to_margin():
