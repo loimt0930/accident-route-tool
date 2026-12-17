@@ -1,10 +1,36 @@
-# 機車通勤路線事故比較工具
+# 雙北機車通勤路線事故比較工具
 
-替雙北機車通勤的候選路線計算沿線每公里事故數，並列出沿線事故熱點。設計文件見 `docs/design.md`。
+比較同一組起訖點的候選機車路線，算出沿線過去一年的每公里機車事故數，並列出事故熱點與主要肇因。
 
-線上版：https://accident-route-tool.streamlit.app
+線上版：https://accident-route-tool.streamlit.app （一段時間沒人使用會休眠，按畫面上的按鈕後約半分鐘恢復）
 
-起點與終點可以輸入地址或地名、選常用地點，或在地圖上點選。路線由工具在 OpenStreetMap 機車路網上計算，建路網時就排除禁行機車路段，不需要路線服務的金鑰。改版經過見 `docs/superpowers/specs/2026-12-15-motorcycle-routing-address-design.md`。
+![線上版的結論句、比較表、地圖與熱點清單](docs/showcase/figures/screen.jpg)
+
+## 示範結果
+
+條件為全天、全部天候，點選起訖點可以開啟線上版的同一組比較。
+
+| 起訖點 | 最快路線 | 每公里事故最少的路線 | 每公里事故減少 |
+|---|---|---|---|
+| [臺大正門→臺北車站](https://accident-route-tool.streamlit.app/?from=%E8%87%BA%E5%A4%A7%E6%AD%A3%E9%96%80&to=%E8%87%BA%E5%8C%97%E8%BB%8A%E7%AB%99) | 9.9 分，每公里 53.4 起 | 11.6 分，每公里 34.0 起 | 36% |
+| [臺大正門→松山車站](https://accident-route-tool.streamlit.app/?from=%E8%87%BA%E5%A4%A7%E6%AD%A3%E9%96%80&to=%E6%9D%BE%E5%B1%B1%E8%BB%8A%E7%AB%99) | 16.7 分，每公里 65.6 起 | 19.2 分，每公里 31.5 起 | 52% |
+| [頂溪站→臺北車站](https://accident-route-tool.streamlit.app/?from=%E9%A0%82%E6%BA%AA%E7%AB%99&to=%E8%87%BA%E5%8C%97%E8%BB%8A%E7%AB%99) | 9.0 分，每公里 79.3 起 | 10.4 分，每公里 50.6 起 | 36% |
+
+工具沒有機車流量資料，每公里事故數不等於騎一趟的風險，結果只呈現過去的事故紀錄，不代表未來一定安全。
+
+## 文件
+
+| 文件 | 內容 |
+|---|---|
+| [專題展示](docs/showcase/專題展示_機車路線事故比較.pdf) | 兩頁摘要：決策問題、示範結果、方法、驗證與限制 |
+| [期末簡報](docs/slides/期末簡報_機車路線事故比較.pdf) | 12 頁簡報，另有 [PPTX](docs/slides/期末簡報_機車路線事故比較.pptx) |
+| [書面報告](docs/report/期末報告_雙北機車通勤路線事故比較工具.pdf) | 完整的資料、方法、驗證與限制，另有 [Word 檔](docs/report/期末報告_雙北機車通勤路線事故比較工具.docx) |
+| [驗證紀錄](docs/validation.md) | 總數對照、禁行核對、行車時間檢查、熱點抽查與敏感度分析 |
+| [設計文件](docs/design.md) | 第一版設計，改用自建機車路網的經過見[第二版設計](docs/superpowers/specs/2026-12-15-motorcycle-routing-address-design.md) |
+
+## 輸入與路線
+
+起點與終點可以輸入地址或地名、選常用地點，或在地圖上點選。路線由工具在 OpenStreetMap 機車路網上計算，建路網時就排除已知的禁行機車路段，不需要路線服務的金鑰。
 
 ## 安裝
 
